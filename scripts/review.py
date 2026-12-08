@@ -22,7 +22,8 @@ OUTDIR gets (the input files are only read):
 overrides.json (optional), applied in order; "*" matches every file, other keys match a
 substring of the file name; "archive." / "listen." prefixes limit a key to one profile:
   {"*": {"listen.nr_db": 5},
-   "great horned": {"species": "great horned owl", "listen.hp": 80, "skip": false}}
+   "great horned": {"species": "great horned owl", "listen.hp": 80, "skip": false,
+                    "source": "external mic"}}      # source: a label shown on the card
 """
 import csv
 import json
@@ -49,7 +50,7 @@ def species_of(base):
 
 
 def overrides_for(name, ov):
-    out = {"archive": {}, "listen": {}, "species": None, "skip": False}
+    out = {"archive": {}, "listen": {}, "species": None, "skip": False, "source": None}
     for pat, d in (ov or {}).items():
         if pat != "*" and pat.lower() not in name.lower():
             continue
@@ -58,6 +59,8 @@ def overrides_for(name, ov):
                 out["species"] = v
             elif k == "skip":
                 out["skip"] = bool(v)
+            elif k == "source":          # free label shown on the card, e.g. "phone" or "mic"
+                out["source"] = v
             elif "." in k:
                 prof, key = k.split(".", 1)
                 out.setdefault(prof, {})[key] = v
@@ -164,7 +167,7 @@ def work(args):
         fh.write(aud.recipe_markdown(reps["listen"], reps["archive"]))
     m = re.match(r"(\d{4}-\d\d-\d\d)[ _](\d\d)[_:]?(\d\d)", base)
     loc = re.search(r"•\s*(.*?)(?:\bMX\b|\)|$)", base)
-    info = dict(id=rid, file=os.path.basename(path), species=species, fmax=fmax, sr=sr,
+    info = dict(id=rid, file=os.path.basename(path), species=species, fmax=fmax, sr=sr, source=o["source"],
                 when=f"{m.group(1)} {m.group(2)}:{m.group(3)}" if m else "",
                 where=(loc.group(1).strip(" ,(") if loc else ""), dur=dur,
                 listen=reps["listen"], archive=reps["archive"], secs=round(time.time() - t_start, 1))
