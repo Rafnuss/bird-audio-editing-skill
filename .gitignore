@@ -9,3 +9,8 @@ __pycache__/
 feedback*.json
 review*/
 out/
+.pytest_cache/
+*-workspace/
+*.aif
+*.aiff
+recover.csv

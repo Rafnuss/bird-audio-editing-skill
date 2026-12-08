@@ -341,7 +341,7 @@ Research notes for a Claude Code skill that cleans bird recordings for archiving
 - Check for MP3/M4A artifacts (top-end loss) before applying any high-frequency processing.
 
 **Not found**
-- `[NOT SOURCED]` Practitioner guidance on whether USB-C audio adapters bypass the phone's AGC or noise suppression.
+- `[NOT SOURCED]` Practitioner guidance on whether USB-C audio adapters bypass the phone's AGC or noise suppression. `[field observation, one Android phone in Merlin, 127 files]` A shotgun microphone through a recorder's headphone output and a 3.5 mm-to-USB-C adapter was treated as a call microphone: ceiling ~7.4 kHz, AGC, noise gate, and line level overloaded the input (peaks up to +4 dBFS in the float files, soft-limited).
 - `[NOT SOURCED]` Merlin's internal sample rate or processing.
 
 ---

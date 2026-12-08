@@ -90,7 +90,8 @@ PROFILES = {
     "listen": dict(
         COMMON,
         declip=1, declip_frac=0.88, declip_iters=80,
-        declip_force=0,       # 1 = declip above declip_frac x peak even if no clipping is detected
+        declip_force=0,       # 1 = declip above declip_frac x peak even if nothing is detected, or
+                              #     a full-band float file above 0 dBFS shows no converter edge
         declick=1, handling_fix=1, notch=1, nr_db=6.0, nr_passes=1,
         nr_strong_db=9.0, nr_strong_below=15.0,   # bird less than 15 dB over the hiss: 9 dB if clean
         nr_std=1.5, nr_freq_smooth_hz=300, nr_time_smooth_ms=60,
@@ -681,7 +682,7 @@ def clean(x, sr, R):
     for c in range(X.shape[1]):
         y = X[:, c].copy()
         kind = R["clipping"]["kind"]
-        if p.get("declip") and kind and (edge or not kind.startswith("over")):
+        if p.get("declip") and kind and (edge or not kind.startswith("over") or p.get("declip_force")):
             # needs room above the content: a chain edge (phone voice path), or else the bird band.
             # An edge at >= 0.4 x sr is the converter's own anti-alias filter (a full-band file
             # overloaded before the converter): it leaves no room, so the bird band sets the limit.

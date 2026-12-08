@@ -1,6 +1,6 @@
 # Audio processing rules: eBird / Macaulay Library and xeno-canto
 
-**Summary for the skill:** the `archive` profile follows section 1 (trim, low-cut only when low-frequency noise masks the bird, -3 dB peak) with two deliberate departures chosen by the user: the low-cut may go up to 500 Hz (1 kHz in strong wind, always below the bird), and a light 3 dB noise reduction is applied where the background is audible. Section 1 forbids any noise reduction, so this is declared in the processing note and can be switched off per file (`"archive.nr_db": 0`). Noise reduction, notches, declipping, click repair and spectral edits belong only in the `listen` version, which must not be uploaded to eBird/Macaulay. For xeno-canto, upload the archive version, or the listen version with every step declared in Remarks (the XC team prefers no filtering).
+**Summary for the skill:** the `archive` profile follows section 1 (trim, low-cut only when low-frequency noise masks the bird, -3 dB peak) with two deliberate departures, both defaults that can be changed: the low-cut may go up to 500 Hz (1 kHz in strong wind, always below the bird), and a light 3 dB noise reduction is applied where the background is audible. Section 1 forbids any noise reduction, so this is declared in the processing note and can be switched off per file (`"archive.nr_db": 0`). Noise reduction, notches, declipping, click repair and spectral edits belong only in the `listen` version, which must not be uploaded to eBird/Macaulay. For xeno-canto, upload the archive version, or the listen version with every step declared in Remarks (the XC team prefers no filtering).
 
 Pages accessed: 2026-12-08. Rules are paraphrased unless in quotation marks. The "last modified" dates are the ones the pages showed.
 
@@ -144,7 +144,7 @@ Pages accessed: 2026-12-08. Rules are paraphrased unless in quotation marks. The
   - Source: https://support.ebird.org/support/solutions/articles//48001064365
 - **Background species:** when one file has several prominent species, trim and normalise for the main subject and list the others as Additional Species. — https://support.ebird.org/en/support/solutions/articles/48001064341
 - **Media notes:**
-  - Notes describe the specific file. — https://support.ebird.org/en/support/solutions/articles/48000825713
+  - Notes describe the specific file. They are set per recording: in Manage Media, each asset has its own comments field (the processing note goes there). — https://support.ebird.org/en/support/solutions/articles/48000825713
   - A quality rating should be given at upload. — https://support.ebird.org/en/support/solutions/articles/48001064341
 - **Smartphones and Merlin:**
   - Merlin Sound ID records WAV and can share straight to the eBird app, which accepts audio since August 2026. Trimming happens in the upload prompts. — https://support.ebird.org/en/support/solutions/articles/48001064305-smartphone-recording-tips

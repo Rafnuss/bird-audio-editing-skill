@@ -48,8 +48,14 @@ splatter, and declipping is band-limited to it.
 **Clipping** (`detect_clipping`): either ≥ 20 samples above 0 dBFS in a 32-bit float file (the
 phone's limiter flattened them softly; threshold `declip_frac` × peak), or ≥ 3 flat runs of
 ≥ 3 samples at the peak (hard clipping). A full-band float file above 0 dBFS has lost nothing:
-it is only brought down by the level step. Declipping runs only with room above the content
-(a band edge, or hard flat tops).
+it is only brought down by the level step. Declipping runs only with room above the content:
+a chain edge below 0.4 × sr (phone voice path) sets the band limit; otherwise the bird band does
+(`max(6 kHz, top of the bird band × 1.3)`, at most 0.45 × sr). An edge at ≥ 0.4 × sr is the
+converter's own anti-alias filter, not room: a full-band file that was overloaded before the
+converter is declipped within the bird band when that edge shows (it is not looked for above
+0.9 × Nyquist; otherwise such a file counts as "nothing lost" unless `declip_force=1`). A file whose soft-limited peaks were later rescaled
+below 0 dBFS shows neither clue (no samples over full scale, no flat tops), so peak > 1 alone
+cannot be relied on: `declip_force=1` treats every sample above `declip_frac` × peak as clipped.
 
 **Clicks** (`detect_clicks`): samples that an order-24 AR model cannot predict, more than
 `click_k` (12) robust sigmas above the local residual, lasting at most `click_max_ms` (3 ms), not
@@ -90,7 +96,7 @@ Shown as green bars on the review page.
   (100–500 Hz); `hp_default` 250 Hz when the band cannot be measured. `hp_margin` 1.5 keeps the
   cut-off ≥ 0.6 octave below the bird (< 1 dB loss at its lowest note).
 - archive: the same rule, 24 dB/octave, only if the band below the cut-off is `hp_need_db`
-  (10 dB) louder than the bird band. Macaulay's guide suggests ≤ 250 Hz; the user allows up to
+  (10 dB) louder than the bird band. Macaulay's guide suggests ≤ 250 Hz; the default allows up to
   `hp_max` 500 Hz, because wind on phone recordings reaches higher.
 - wind: `wind_db` = density of 20–150 Hz against the bird band (outside handling). At
   `hp_wind_db` (15 dB) or more, both versions may go up to `hp_wind_max` (1 kHz), still never
@@ -104,9 +110,9 @@ Shown as green bars on the review page.
 
 **High-cut (low-pass), listen only**: `max(lp_min, highest band frequency × 1.25, + 500 Hz)` if
 that is below 85 % of the edge or Nyquist; else the band edge for band-limited files; else
-none. `lp_min` 8 kHz: the user heard a 4 kHz high-cut on a trogon singing at 1.1–2 kHz as
+none. `lp_min` 8 kHz: a 4 kHz high-cut on a trogon singing at 1.1–2 kHz was heard as
 distorted (it removes the harmonics that give the timbre, and a steep 48 dB/oct cut rings), so
-never lower, even by hand, unless the user asks. Band-limited files (call-mode, 7.4 kHz) keep their edge; an
+never lower, even by hand, unless the user asks for it. Band-limited files (call-mode, 7.4 kHz) keep their edge; an
 "edge" below `lp_edge_min` (7 kHz; call-mode edges measured 7.0–7.8 kHz) is a noise gate over a quiet file, not a codec limit, and is
 ignored for the high-cut (it put 1.7–5.2 kHz cuts on six gated files). Archives never get a high-cut (Macaulay rates "everything above 2 kHz
 removed" one star).
@@ -126,7 +132,7 @@ less than `nr_strong_below` (15 dB) above its background and the 9 dB result add
 1.5 dB limit. Archive 3 dB (`archive.nr_db`), only when the
 bird band's events are less than `nr_need_db` (25 dB) above its background (`event_bg_db` in the
 report), i.e. where the background is audible: 23 of 28 phone test files. Macaulay's rules allow
-none; the user accepted this light pass and it is declared. `"archive.nr_db": 0` turns it off.
+none; this light pass is a deliberate, declared departure. `"archive.nr_db": 0` turns it off.
 `noisereduce` in stationary mode with the profile above.
 `nr_db` is on the Audacity scale: noise bins are multiplied by 10^(−dB/20), so 6 dB = ×0.5
 (`prop_decrease = 1 − 10^(−dB/20)`). Default 6 dB (user preference 5–7 dB; recordists advise
@@ -139,7 +145,7 @@ report gives each pass's graininess change and background change (≈ −5.5 dB 
 
 **Level**: set by the bird. Samples in handling bursts and around clicks are excluded; the
 archive's reference is the remaining peak, the listen version's the remaining 99.95th percentile,
-brought to `target_db` (−3 dBFS; the user's experience: right for ~95 % of files). Thumps or
+brought to `target_db` (−3 dBFS; right for ~95 % of the test files). Thumps or
 clicks that then exceed `level_ceil_db` (−1 dBFS) get a smooth local gain reduction (20 ms hold,
 10 ms ramps), reported as "N handling thump(s) lowered by up to X dB". If the background (RMS of
 the background frames) would sit above `bg_max_db` (−24 dBFS), the target is lowered by up to
@@ -188,6 +194,14 @@ text to paste into eBird media notes or xeno-canto Remarks).
   high-cut far above the song (trogon: song 1.1–2 kHz, band read up to 11 kHz, so 3–12 kHz hiss
   stayed). Excluding broadband frames or using a median event spectrum broke other files
   (swallow notes are broadband; several bands vanished). The 8 kHz floor limits the harm.
-- Very quiet files (peak below −30 dBFS) hit the 40 dB gain cap.
+- Very quiet files (peak below −30 dBFS) hit the 40 dB gain cap, and their hiss comes up with
+  them; the light noise reduction helps only partly. Lower `target_db` for listening if it hisses.
+- Crops exported at 16-bit from 32-bit float originals have their over-0-dBFS peaks hard-clipped.
+  On one batch of 127 external-microphone recordings, 117 were recovered from the originals with
+  `recover_crops.py`; do that before cleaning whenever the originals exist.
+- An external microphone into a phone's headset input (recorder headphone out → adapter → phone):
+  call-mode ceiling near 7.4 kHz, automatic gain, noise gate, and line level overloaded the input
+  (float peaks up to +4 dBFS with rounded, soft-limited tops). Detected as a band edge plus
+  clipping; the listen version declips below the edge.
 - The click detector can flag woodpecker taps or bill snaps on a quiet background; check the
   white marks on the review page and set `listen.declick=0` if needed.
