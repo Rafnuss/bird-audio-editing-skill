@@ -122,6 +122,12 @@ and species-name hits: check rows with a large distance or no hit, since a later
 the right place can be the better home. The user wants the **listen** versions sorted this way;
 use `processed/archive` instead when preparing uploads.
 
+## Uploading to eBird
+
+Before uploading anything, read `references/ebird-upload.md`. It covers the Manage Media page,
+the 10 MB limit of the Chrome extension, the equipment and comment fields, and the rule to ask
+before every upload. Always upload the **archive** version.
+
 ## Audacity
 The user may want to do it, or finish it, in Audacity (3.7):
 - **Recipe**: every build writes `OUT/audacity/<id>.md`, the same processing as Audacity menu
