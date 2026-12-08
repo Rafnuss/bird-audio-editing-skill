@@ -67,11 +67,28 @@ def recipe_markdown(L, A=None):
         else:
             s.append(f"{n}. No low-cut ({A.get('hp', {}).get('why', '')}).")
             n += 1
-        s.append(f"{n}. Effect > Volume and Compression > Normalize: Peak amplitude -3.0 dB, "
-                 "Remove DC offset on.")
-        s.append(f"{n + 1}. Export as WAV with the original's encoding (32-bit float here: "
-                 "File > Export Audio > WAV, Encoding 32-bit float). No noise reduction, notch, "
-                 "Clip Fix or Click Removal: Macaulay Library rejects them.")
+        if A.get("nr_passes"):
+            a, b = A["noise_profile"][0]
+            s.append(f"{n}. Light noise reduction: select {a:.1f}–{b:.1f} s (no bird), Effect > Noise Removal "
+                     "and Repair > Noise Reduction > Get Noise Profile; select all, Noise reduction 3 dB, "
+                     "Sensitivity 6, Frequency smoothing 6, Reduce. (Macaulay's rules allow none: declare it.)")
+            n += 1
+        lv = next((d for d in A.get("done", []) if d.startswith("level")), "")
+        thumps = next((d for d in A.get("done", []) if "lowered by up to" in d), None)
+        if thumps:
+            s.append(f"{n}. {thumps[0].upper() + thumps[1:]}: select each thump (yellow marks) and "
+                     "Effect > Volume and Compression > Amplify with a negative gain, before normalising.")
+            n += 1
+        tgt = "-3.0"
+        import re as _re
+        m = _re.search(r"to (-?\d+) dBFS", lv)
+        if m:
+            tgt = f"{float(m.group(1)):.1f}"
+        s.append(f"{n}. Normalize to the bird's loudest note: select a stretch with the bird but without "
+                 f"handling thumps, read its peak (Analyze > Contrast or the meter), then Effect > Volume and "
+                 f"Compression > Amplify the whole track so that peak sits at {tgt} dBFS ({lv}).")
+        s.append(f"{n + 1}. Export as WAV with the original's encoding (File > Export Audio > WAV, same "
+                 "encoding as the original). No notch, Clip Fix or Click Removal in this version.")
         s.append("")
     s += ["## Listening version (light restoration)", ""]
     n = 1

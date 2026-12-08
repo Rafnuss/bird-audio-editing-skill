@@ -1,13 +1,13 @@
-# bird-sound-cleanup
+# bird-audio-editing
 
-A [Claude Code](https://claude.com/claude-code) skill that cleans up bird field recordings
-conservatively and lets you judge the result by ear before anything is delivered.
+A [Claude Code](https://claude.com/claude-code) skill that edits bird sound recordings (made with
+a phone, typically) conservatively and lets you judge the result by ear before anything is delivered.
 
 For every recording it writes two versions and never touches the original:
 
 | Version | For | What it does |
 |---|---|---|
-| **archive** | eBird / Macaulay Library, xeno-canto | trims handling noise at the ends, a gentle low-cut (≤ 250 Hz) only when low-frequency noise masks the bird, peak −3 dBFS. No noise reduction, notch, declipping or click repair: Macaulay Library does not accept them. |
+| **archive** | eBird / Macaulay Library, xeno-canto | trims handling noise at the ends, a low-cut only when wind or rumble masks the bird (up to 500 Hz, 1 kHz in strong wind, always below the bird), a light 3 dB noise reduction only where the background is audible, the bird's peak to −3 dBFS with handling thumps lowered. No notch, declipping or click repair. Macaulay's rules allow no noise reduction at all: the 3 dB pass is declared and can be switched off. |
 | **listen** | listening, talks, a declared xeno-canto upload | declipping, click repair, adaptive low-cut (high-pass) 100–500 Hz that never reaches the bird's lowest note, high-cut (low-pass) above the bird, band-cuts on steady insect tones outside the bird band, local low-cut on handling bursts, light noise reduction (6 dB), level. |
 
 It detects what each file needs: the chain's band edge (a phone voice path stops at ~7.4 kHz),
@@ -26,8 +26,8 @@ or live control through mod-script-pipe).
 ## Install
 
 ```bash
-git clone https://github.com/rafnuss/bird-sound-cleanup.git ~/Documents/GitHub/bird-sound-cleanup
-ln -sfn ~/Documents/GitHub/bird-sound-cleanup ~/.claude/skills/bird-sound-cleanup
+git clone https://github.com/rafnuss/bird-audio-editing.git ~/Documents/GitHub/bird-audio-editing
+ln -sfn ~/Documents/GitHub/bird-audio-editing ~/.claude/skills/bird-audio-editing
 ```
 
 Requirements: [uv](https://docs.astral.sh/uv/) (the scripts run with
@@ -64,7 +64,8 @@ references/processing.md      what the scripts detect and decide, every setting,
 
 ## Limits
 
-The scripts repair; they do not reconstruct. Bandwidth a phone or codec cut off stays missing,
+Defaults were tuned on phone recordings (built-in microphone). The scripts repair; they do not
+reconstruct. Bandwidth a phone or codec cut off stays missing,
 heavy overload can only be softened, and broad insect choruses or other birds are never removed.
 Check every result by ear. Rules of the archives change: references/archive-rules.md records
 what was checked and when.

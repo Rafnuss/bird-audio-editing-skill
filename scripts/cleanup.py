@@ -2,9 +2,11 @@
 """Detect and repair common problems in bird field recordings, conservatively.
 
 Two profiles (see references/archive-rules.md for why):
-  archive  eBird / Macaulay Library safe: trim handling noise at the ends, a gentle low-cut
-           (<= 250 Hz) only when low-frequency noise is strong, peak normalised to -3 dBFS.
-           No noise reduction, no notches, no declipping, no click repair.
+  archive  upload version (eBird / Macaulay, xeno-canto): trim handling at the ends, a low-cut
+           only when wind/rumble is strong (<= 500 Hz, 1 kHz in strong wind, below the bird),
+           light 3 dB noise reduction only where the background is audible (Macaulay's rules
+           allow none: declared, archive.nr_db=0 turns it off), the bird's peak to -3 dBFS with
+           handling thumps lowered. No notches, no declipping, no click repair.
   listen   light restoration for listening, talks and (declared) xeno-canto uploads: declipping,
            click repair, adaptive low-cut 100-500 Hz, high-cut above the bird, band-cuts on steady
            insect tones, local low-cut on handling bursts, light noise reduction (6 dB), level.
@@ -62,15 +64,26 @@ COMMON = dict(
     # noise profile for noise reduction: the quietest stretches of this length
     profile_s=1.0, profile_n=3,
     max_gain_db=40.0,
+    # low-cut: when wind/rumble is strong, the cut-off may go higher (still below the bird)
+    hp_wind_db=15.0,         # low band (20-150 Hz) this much denser than the bird band = wind ...
+    hp_wind_max=1000.0,      # ... then the low-cut may go up to this (never above bird / hp_margin)
+    # noise reduction only where the background is audible next to the bird
+    nr_need_db=99.0,         # apply NR only if events are less than this many dB above background
+    # level: set by the bird (handling, clicks excluded); thumps above level_ceil_db are lowered
+    level_ceil_db=-1.0,
+    bg_max_db=-24.0,         # if the background would sit above this (dBFS RMS) after levelling ...
+    bg_max_cut_db=6.0,       # ... lower the target by up to this much
 )
 
 PROFILES = {
     "archive": dict(
         COMMON,
-        declip=0, declick=0, handling_fix=0, notch=0, nr_db=0.0, nr_passes=1,
+        declip=0, declick=0, handling_fix=0, notch=0,
+        nr_db=3.0, nr_passes=1, nr_need_db=25.0,   # light, and only where the background is audible
+        nr_std=1.5, nr_freq_smooth_hz=300, nr_time_smooth_ms=60, nr_artifact_db=1.5,
         hp="auto",            # "auto", a number in Hz, or 0 for none
         hp_need_db=10.0,      # low-cut only if the band below the bird is this much above the bird band
-        hp_min=100.0, hp_max=250.0, hp_default=0.0, hp_order=1,   # 1 -> 12 dB/octave (gentle)
+        hp_min=100.0, hp_max=500.0, hp_default=0.0, hp_order=2,   # 2 -> 24 dB/octave
         lp=0,                 # never high-cut an archive file
         target_db=-3.0, target="peak", limiter=0,
     ),
@@ -96,17 +109,18 @@ PROFILES["archive"]["hp_margin"] = 1.5
 SPECIES_GROUPS = [
     ("owls", r"\bowls?\b|owlet|strix|bubo|megascops|glaucidium|screech|boobook", 100, 80),
     ("doves and pigeons", r"\bdoves?\b|pigeon|columb|patagioenas|leptotila|zenaida|ground.?dove", 100, 80),
-    ("bitterns and herons", r"bittern|heron|egret|botaurus|ixobrychus|ardea", 100, 80),
+    ("bitterns and herons", r"bittern|heron|egret|botaurus|ixobrychus|ardea|nycticorax|crowned night", 100, 80),
     ("cracids, tinamous, grouse", r"chachalaca|chacalaca|\bguan\b|curassow|tinamou|grouse|capercaillie|ptarmigan|quail", 100, 80),
     ("large non-passerines", r"crane|bustard|\bemu\b|rhea|cassowary|kiwi|stork|\bibis\b|\bloon\b|cormorant|anhinga|anhunga|swan|goose|eider", 120, 80),
-    ("nightjars and potoos", r"potoo|nightjar|poorwill|pauraque|whip|nighthawk|frogmouth|nyctidromus|antrostomus", 150, 100),
+    ("nightjars and potoos", r"potoo|nightjar|poorwill|pa\w{0,2}r\w{0,2}que|whip|nighthawk|frogmouth|nyctidromus|antrostomus", 150, 100),
     ("motmots, cuckoos, toucans, trogons", r"motmot|cuckoo|cuxkoo|coucal|toucan|aracari|trogon|quetzal|\bani\b|roadrunner|hornbill", 200, 120),
 ]
 
 
 def species_group(name):
+    words = re.sub(r"[\W_\d]+", " ", name or "")       # "06_00_horned_owl" -> " horned owl"
     for label, rx, cap, lf_top in SPECIES_GROUPS:
-        if re.search(rx, name or "", re.I):
+        if re.search(rx, words, re.I):
             return dict(label=label, cap=cap, lf_top=lf_top)
     return None
 
@@ -417,19 +431,35 @@ def analyze(x, sr, species=None, profile="listen", overrides=None):
         R["bird_band"] = None
         h = h1
     R["handling"] = frames_to_sec(runs(h), hop, sr, nfft)
+    if band and band.get("found"):
+        Se = P[:, band["ev"]].mean(1)
+        R["event_bg_db"] = round(float(db(Se[band["good"]].sum()) - db(band["Sb"][band["good"]].sum())), 1)
+    else:
+        R["event_bg_db"] = None
     lf = bandsum(P, f, 20, 200)
     R["lowfreq_pct"] = round(float(100 * lf.sum() / max(tot.sum(), 1e-30)), 1)
 
     # ---- filter decisions
     lo = band["lo"] if band and band.get("found") else None
     hi = band["hi"] if band and band.get("found") else None
-    cap = min(p["hp_max"], grp["cap"]) if grp else p["hp_max"]
+    # wind / rumble: density of 20-150 Hz against the bird band (dB per Hz), outside handling
+    okf = ~dead & ~h
+    blo, bhi = (lo or 1000), (hi or min(top, 10000))
+    dens_lf = bandsum(P, f, 20, 150)[okf].mean() / 130
+    dens_bird = bandsum(P, f, blo, bhi)[okf].mean() / max(bhi - blo, 1)
+    R["wind_db"] = round(float(db(dens_lf) - db(dens_bird)), 1)
+    hp_max = p["hp_max"]
+    if R["wind_db"] >= p["hp_wind_db"]:
+        hp_max = max(hp_max, p["hp_wind_max"])
+    cap = min(hp_max, grp["cap"]) if grp else hp_max
     hp = p["hp"]
     why = "set by hand"
     if hp == "auto":
         if lo is not None:
             hp = min(cap, lo / p["hp_margin"])
             why = f"bird band starts at {lo:.0f} Hz"
+            if hp_max > p["hp_max"] and lo / p["hp_margin"] > p["hp_max"]:
+                why += f"; strong wind/rumble ({R['wind_db']:+.0f} dB): cut-off allowed above {p['hp_max']:.0f} Hz"
         else:
             hp = min(cap, p["hp_default"])
             why = "bird band not measurable: default"
@@ -682,7 +712,10 @@ def clean(x, sr, R):
             if c == 0 and cut:
                 done.append("band-cut " + ", ".join(f"{f0 / 1000:.2f} kHz -{d:.0f} dB" for f0, d in cut)
                             + " (steady insect/tone)")
-        if p.get("nr_db", 0) > 0:
+        need = R.get("event_bg_db") is None or R["event_bg_db"] < p["nr_need_db"]
+        if c == 0 and p.get("nr_db", 0) > 0 and not need:
+            R["nr_skipped"] = f"background {R['event_bg_db']:.0f} dB below the bird: no noise reduction needed"
+        if p.get("nr_db", 0) > 0 and need and R["noise_profile"]:
             lo_n, hi_n = (R["hp"]["hz"] or 100), (R["lp"]["hz"] or edge or 0.45 * sr)
             bg = R["_"]["bg"]
             passes = []
@@ -719,19 +752,69 @@ def clean(x, sr, R):
     if cut:
         done.insert(0, "trimmed " + " and ".join(cut))
 
-    # level
-    a = np.abs(Y)
-    ref = np.percentile(a, 99.95) if p["target"] == "q99.95" else a.max()
-    gain = min(10 ** (p["target_db"] / 20) / max(ref, 1e-12), 10 ** (p["max_gain_db"] / 20))
+    # level: set by the bird, not by handling thumps or clicks
+    a = np.abs(Y).max(1)
+    n = len(a)
+    notbird = np.zeros(n, bool)
+    tt = t * sr - s0                                   # frame centres in output samples
+    for fr in np.flatnonzero(R["_"]["handling"]):
+        i0, i1 = int(tt[fr] - nfft / 2), int(tt[fr] + nfft / 2)
+        notbird[max(0, i0):max(0, min(n, i1))] = True
+    for a0, b0 in R["_"]["clicks"]:
+        notbird[max(0, a0 - s0 - 220):max(0, min(n, b0 - s0 + 220))] = True
+    if notbird.all() or (~notbird).sum() < sr * 0.2:
+        notbird[:] = False
+    ab = a[~notbird]
+    ref = np.percentile(ab, 99.95) if p["target"] == "q99.95" else ab.max()
+    target = p["target_db"]
+    gain = 10 ** (target / 20) / max(ref, 1e-12)
+    # loud background: do not push it above bg_max_db (lower the target by at most bg_max_cut_db)
+    bgf = [fr for fr in R["_"]["bg"] if 0 <= tt[fr] - nfft / 2 and tt[fr] + nfft / 2 <= n] if R["_"]["bg"] is not None else []
+    R["background_dbfs"] = None
+    bg_raw = None
+    if bgf:
+        seg = np.concatenate([Y[int(tt[fr] - nfft / 2):int(tt[fr] + nfft / 2)] for fr in bgf])
+        bg_raw = np.sqrt(np.mean(seg ** 2))
+        bg_db = 20 * np.log10(bg_raw * gain + 1e-12)
+        if bg_db > p["bg_max_db"] + 1.0:          # ignore cuts under 1 dB
+            cut_db = min(p["bg_max_cut_db"], bg_db - p["bg_max_db"])
+            gain *= 10 ** (-cut_db / 20)
+            target -= cut_db
+            done_bg = f"target lowered {cut_db:.1f} dB (loud background)"
+        else:
+            done_bg = None
+    else:
+        done_bg = None
+    gain = min(gain, 10 ** (p["max_gain_db"] / 20))
+    if bg_raw is not None:
+        R["background_dbfs"] = round(float(20 * np.log10(bg_raw * gain + 1e-12)), 1)
     Y *= gain
+    # thumps and clicks that now exceed the ceiling: smooth local gain reduction
+    ceil = 10 ** (p["level_ceil_db"] / 20)
+    over = (np.abs(Y).max(1) > ceil) & notbird          # only thumps and clicks, never the bird
+    tamed = 0
+    if over.any():
+        need_db = np.where(over, 20 * np.log10(np.abs(Y).max(1) / ceil + 1e-12), 0.0)
+        env = ndimage.maximum_filter1d(need_db, int(0.02 * sr))            # hold 20 ms around peaks
+        env = ndimage.uniform_filter1d(env, int(0.01 * sr))                # 10 ms ramps
+        env = np.maximum(env, need_db)
+        Y *= 10 ** (-env / 20)[:, None]
+        tamed = len(runs(over))
+        R["tamed_max_db"] = round(float(need_db.max()), 1)
     if p.get("limiter"):
         Y = soft_limit(Y)
     elif np.abs(Y).max() > 1:
         Y /= np.abs(Y).max() / 10 ** (-0.1 / 20)
     R["gain_db"] = round(20 * np.log10(gain), 1)
     pk = 20 * np.log10(np.abs(Y).max() + 1e-12)
-    done.append(f"level: {'peak' if p['target'] == 'peak' else '99.95th percentile'} to "
-                f"{p['target_db']:.0f} dBFS ({R['gain_db']:+.1f} dB, peak {pk:.1f} dBFS)")
+    what = "bird's peak" if p["target"] == "peak" else "bird's 99.95th percentile"
+    excl = " (handling and clicks excluded)" if notbird.any() else ""
+    done.append(f"level: {what}{excl} to {target:.0f} dBFS ({R['gain_db']:+.1f} dB, peak {pk:.1f} dBFS)")
+    if done_bg:
+        done[-1] += f"; {done_bg}"
+    if tamed:
+        done.append(f"{tamed} handling thump(s)/click(s) lowered by up to {R['tamed_max_db']:.0f} dB "
+                    f"to stay below {p['level_ceil_db']:.0f} dBFS")
     R["done"] = done
     R["processing_note"] = processing_note(R)
     return (Y[:, 0] if one else Y), R

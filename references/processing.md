@@ -23,7 +23,8 @@ order 4 = 48 dB/octave (high-cut). The level at the cut-off frequency is −6 dB
 
 ## Order of operations
 
-archive: trim → gentle low-cut (only if needed) → peak −3 dBFS. Nothing else.
+archive: trim → low-cut (only if needed) → light noise reduction (only if needed) → level (bird's peak
+to −3 dBFS, thumps lowered). No declipping, click repair, high-cut or band-cuts.
 
 listen: declip → click repair → low-cut and high-cut → local low-cut on handling bursts →
 band-cuts on steady tones → noise reduction → trim and fades → level.
@@ -88,11 +89,14 @@ Shown as green bars on the review page.
 - listen: `min(cap, lowest band frequency / hp_margin)` clamped to `hp_min`–`hp_max`
   (100–500 Hz); `hp_default` 250 Hz when the band cannot be measured. `hp_margin` 1.5 keeps the
   cut-off ≥ 0.6 octave below the bird (< 1 dB loss at its lowest note).
-- archive: the same rule capped at 250 Hz, 12 dB/octave, and only if the band below the
-  cut-off is `hp_need_db` (10 dB) louder than the bird band (Macaulay: filter only when low
-  noise masks the bird, at 250 Hz or less).
+- archive: the same rule, 24 dB/octave, only if the band below the cut-off is `hp_need_db`
+  (10 dB) louder than the bird band. Macaulay's guide suggests ≤ 250 Hz; the user allows up to
+  `hp_max` 500 Hz, because wind on phone recordings reaches higher.
+- wind: `wind_db` = density of 20–150 Hz against the bird band (outside handling). At
+  `hp_wind_db` (15 dB) or more, both versions may go up to `hp_wind_max` (1 kHz), still never
+  above the bird's lowest frequency / `hp_margin`.
 - `cap` comes from the species group in `SPECIES_GROUPS` (matched in the file name or
-  `--species`): owls, doves and pigeons, bitterns and herons, cracids/tinamous/grouse 100 Hz;
+  `--species`; underscores and digits count as spaces, so `06_00_horned_owl` is an owl): owls, doves and pigeons, bitterns and herons, cracids/tinamous/grouse 100 Hz;
   large non-passerines 120 Hz; nightjars and potoos 150 Hz; motmots, cuckoos, toucans, trogons
   200 Hz. Literature fundamentals: Eurasian Bittern boom about 150 Hz, Ruffed Grouse drumming
   below 100 Hz, cassowary 23–32 Hz, Ring Dove coo about 600 Hz (practice.md §2). For cassowaries
@@ -112,7 +116,11 @@ Skipped when it would not be clearly above the global low-cut.
 steady tone outside the bird band, depth = prominence + 3 dB, at most 24 dB, so the tone ends near
 the background rather than in a hole.
 
-**Noise reduction, listen only**: `noisereduce` in stationary mode with the profile above.
+**Noise reduction**: listen 6 dB on every file; archive 3 dB (`archive.nr_db`), only when the
+bird band's events are less than `nr_need_db` (25 dB) above its background (`event_bg_db` in the
+report), i.e. where the background is audible: 24 of 30 phone test files. Macaulay's rules allow
+none; the user accepted this light pass and it is declared. `"archive.nr_db": 0` turns it off.
+`noisereduce` in stationary mode with the profile above.
 `nr_db` is on the Audacity scale: noise bins are multiplied by 10^(−dB/20), so 6 dB = ×0.5
 (`prop_decrease = 1 − 10^(−dB/20)`). Default 6 dB (user preference 5–7 dB; recordists advise
 3–6 dB, under 10 dB). `nr_passes=2` allows a second light pass, kept only if the background
@@ -122,9 +130,15 @@ threshold above the noise profile, in standard deviations; `nr_freq_smooth_hz` (
 `nr_time_smooth_ms` (60) smooth the mask, which is what keeps it from sounding watery. The
 report gives each pass's graininess change and background change (≈ −5.5 dB for one 6 dB pass).
 
-**Level**: archive: peak to −3 dBFS (Macaulay). listen: the 99.95th percentile to −3 dBFS with a
-soft limiter above −1.9 dBFS, so a single click or thump does not set the level; gain is capped at
-`max_gain_db` (40 dB). Very quiet phone files get loud hiss when amplified (practice.md §8); that
+**Level**: set by the bird. Samples in handling bursts and around clicks are excluded; the
+archive's reference is the remaining peak, the listen version's the remaining 99.95th percentile,
+brought to `target_db` (−3 dBFS; the user's experience: right for ~95 % of files). Thumps or
+clicks that then exceed `level_ceil_db` (−1 dBFS) get a smooth local gain reduction (20 ms hold,
+10 ms ramps), reported as "N handling thump(s) lowered by up to X dB". If the background (RMS of
+the background frames) would sit above `bg_max_db` (−24 dBFS), the target is lowered by up to
+`bg_max_cut_db` (6 dB): 2 of 30 phone test files. The listen version keeps a soft limiter above
+−1.9 dBFS. Gain is capped at `max_gain_db` (40 dB); `background_dbfs` in the report gives the
+final background level. Very quiet phone files get loud hiss when amplified (practice.md §8); that
 is the main reason to keep the light noise reduction in the listen version.
 
 **Trim**: clusters of handling frames or digital silence touching each end, at most
@@ -149,9 +163,12 @@ text to paste into eBird media notes or xeno-canto Remarks).
 
 ## Known limits
 
-- On overloaded or AGC-pumped phone files the bird band's low end often reads about 86 Hz
-  (distortion products in loud frames), so the low-cut falls back to 100 Hz: safe, but not
-  adaptive. Set `listen.hp` by hand if rumble remains.
+- In loud wind, or on overloaded files, the bird band's low end can read about 86 Hz (wind or
+  distortion passes as an event), so the low-cut falls back to 100 Hz: safe, but not adaptive.
+  Set `hp` by hand if rumble remains.
+- Defaults were tuned on 30 phone recordings (built-in microphone, 16-bit, Mexico 2026); files
+  from an external microphone through an adapter behaved differently (call-mode band limit,
+  overload, hiss) and were left out of the calibration.
 - Broad insect choruses that pulse count as events, so the high-cut stays above them. Use
   `listen.lp` (for example 3500 for a poorwill under a 4–7 kHz chorus).
 - Very quiet files (peak below −30 dBFS) hit the 40 dB gain cap.

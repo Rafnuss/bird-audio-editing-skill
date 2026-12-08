@@ -43,7 +43,9 @@ def species_of(base):
     """Species words from file names like '2026-11-24 0741 Nov 24 • (lat, lon) ferr pygmy owl'."""
     m = re.search(r"(?:\bMX\b|\))\s*(.*)$", base)
     s = m.group(1) if m else re.sub(r"^\d{4}-\d\d-\d\d[ _]\d\d[_:]?\d\d\s*", "", base)
-    return s.strip(" -_") or base
+    s = re.sub(r"^[A-Z][a-z]{2} \d{1,2}\b\s*(•\s*)?", "", s.strip(" -_"))   # "Nov 26 bl crowned" -> "bl crowned"
+    s = re.sub(r"[_\s]+", " ", s).strip()
+    return s or base
 
 
 def overrides_for(name, ov):
@@ -160,7 +162,7 @@ def work(args):
         vmax = vmax if vmax is not None else v
     with open(os.path.join(out, "audacity", f"{rid}.md"), "w") as fh:
         fh.write(aud.recipe_markdown(reps["listen"], reps["archive"]))
-    m = re.match(r"(\d{4}-\d\d-\d\d) (\d\d)(\d\d)", base)
+    m = re.match(r"(\d{4}-\d\d-\d\d)[ _](\d\d)[_:]?(\d\d)", base)
     loc = re.search(r"•\s*(.*?)(?:\bMX\b|\)|$)", base)
     info = dict(id=rid, file=os.path.basename(path), species=species, fmax=fmax, sr=sr,
                 when=f"{m.group(1)} {m.group(2)}:{m.group(3)}" if m else "",

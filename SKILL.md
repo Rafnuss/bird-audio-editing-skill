@@ -1,21 +1,29 @@
 ---
-name: bird-sound-cleanup
-description: Clean up bird field recordings (WAV) conservatively and review the result by ear. Use when asked to clean, denoise, filter, "improve" or "make nicer" bird sound recordings; to remove hiss, rumble, wind, handling noise, clicks, clipping or insect/cricket tones; to set a low-cut (high-pass, the "100–500 Hz filter") or high-cut (low-pass); to prepare recordings for eBird / Macaulay Library or xeno-canto upload or check what processing they allow; to compare original and processed versions with spectrograms; to diagnose a recording chain from its spectrograms (phone voice path, AGC, overload); or to get Audacity steps, macros or live Audacity control for bird audio.
+name: bird-audio-editing
+description: Edit bird sound recordings (WAV, typically made with a phone) conservatively and review the result by ear. Use when asked to clean, denoise, filter, edit, "improve" or "make nicer" bird sound or audio recordings; to remove hiss, rumble, wind, handling noise, clicks, clipping or insect/cricket tones; to set a low-cut (high-pass, the "100–500 Hz filter") or high-cut (low-pass); to prepare recordings for eBird / Macaulay Library or xeno-canto upload or check what processing they allow; to compare original and processed versions with spectrograms; to diagnose a recording from its spectrograms (phone AGC, wind, handling, call-mode band limit, clipping); or to get Audacity steps, macros or live Audacity control for bird audio.
 ---
 
-# Bird sound cleanup
+# Bird audio editing
 
 Two outputs per recording, both written next to (never over) the original:
 
 | Version | For | What it does |
 |---|---|---|
-| **archive** | eBird / Macaulay Library, xeno-canto | trim handling noise at the ends; gentle low-cut (≤ 250 Hz, 12 dB/oct) only if low noise is ≥ 10 dB above the bird; peak −3 dBFS. Nothing else. |
+| **archive** | eBird / Macaulay Library, xeno-canto | trim handling noise at the ends; low-cut (24 dB/oct) only if low noise is ≥ 10 dB above the bird, up to 500 Hz (1 kHz in strong wind), always below the bird; light 3 dB noise reduction only where the background is within 25 dB of the bird; the bird's peak to −3 dBFS (handling thumps excluded and lowered). |
 | **listen** | listening, talks, a declared xeno-canto upload | declip, click repair, adaptive low-cut 100–500 Hz, high-cut above the bird, band-cuts on steady insect tones outside the bird band, local low-cut on handling bursts, light noise reduction (6 dB), level. |
 
-Why two: Macaulay Library rejects any noise reduction ("AI or otherwise"), heavy filtering,
-removing insects or other birds, and reconstructed sound, and tags offenders "Over-edited" or
-"Artificial" (hidden). xeno-canto asks recordists to avoid filtering, and the sound of an upload
-can never be replaced later, only its metadata. Details and sources: references/archive-rules.md.
+Why two: Macaulay Library rejects heavy filtering, removing insects or other birds and
+reconstructed sound, and tags offenders "Over-edited" or "Artificial" (hidden). Its rules also
+say no noise reduction at all ("AI or otherwise"); the user chose to allow a light 3 dB pass in
+the archive version anyway, only where the background is audible, and to declare it. Say so
+when the archive version is handed over, and set `"archive.nr_db": 0` for a strictly compliant
+file. xeno-canto asks recordists to avoid filtering, and the sound of an upload can never be
+replaced later, only its metadata. Details and sources: references/archive-rules.md.
+
+**Calibrated on phone recordings** (phone built-in microphone, Merlin-style 16-bit 44.1 kHz WAV:
+AGC levels near 0 dBFS, wind, handling, sometimes a call-mode band limit). Recordings from an
+external microphone through an adapter or recorder can need other settings; review them before
+trusting the defaults.
 
 ## Rules that never bend
 1. **Originals are read only.** Write to a new output folder, not inside the source folder and not
@@ -26,12 +34,16 @@ can never be replaced later, only its metadata. Details and sources: references/
    high-cut above the highest; steady tones inside the bird band are reported, not cut. Owls,
    doves, bitterns, nightjars and other low voices cap the low-cut at 100–200 Hz (species words
    in the file name or `--species`).
-4. **Noise reduction is light**: 5–7 dB on the Audacity scale (default 6). A second pass only if
-   the first is clean. Listen for watery, warbling or "underwater" artifacts and for a bird that
+4. **Noise reduction is light**: listen 6 dB on the Audacity scale (5–7 dB), archive 3 dB and
+   only where the background is audible. A second pass only if the first is clean. Listen for watery, warbling or "underwater" artifacts and for a bird that
    loses its soft notes or reverb tail. Less is better than more.
 5. **Declare the processing** with the upload (eBird media notes, xeno-canto Remarks). The text is
    in `notes.csv` and each report's `processing_note`.
 6. **The user judges by ear** on the review page before anything is delivered.
+7. **Level: the bird's peak to −3 dBFS** is the starting point (right for ~95 % of files).
+   Handling thumps and clicks do not count; if they would then pass −1 dBFS they are lowered
+   locally. A very loud background lowers the target by up to 6 dB. Anything else is a per-file
+   `target_db` override after review.
 
 ## Terminology (use these words with the user)
 **low-cut = high-pass**: removes everything below the cut-off (rumble, wind, handling, traffic).
@@ -41,7 +53,7 @@ band-stop**: one narrow band (a steady cricket or engine tone). Write "low-cut (
 "high-cut (low-pass)" so nobody has to guess.
 
 ## Workflow
-`S` = this skill's folder (`~/.claude/skills/bird-sound-cleanup`). Python runs through uv:
+`S` = this skill's folder (`~/.claude/skills/bird-audio-editing`). Python runs through uv:
 `PY="uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib python"`.
 
 1. **Inputs and output folder.** List the files (WAV/FLAC; mono or stereo; any rate or bit
@@ -76,15 +88,15 @@ band-stop**: one narrow band (a steady cricket or engine tone). Write "low-cut (
 | Feedback chip | Override (listen unless stated) |
 |---|---|
 | too much noise reduction / watery / artifacts | `"listen.nr_db": 4` (or 0 to switch it off) |
-| more noise reduction | `"listen.nr_db": 7`, or `"listen.nr_passes": 2` (second pass kept only if clean) |
+| more noise reduction | `"listen.nr_db": 7`, or `"listen.nr_passes": 2` (second pass kept only if clean); archive: `"archive.nr_need_db": 99` to apply its 3 dB everywhere |
 | low-cut too high | `"hp": <lower Hz>` for both versions; check the bird's lowest note on the spectrogram |
-| rumble / wind still there | `"listen.hp": <higher Hz>`, never above the bird's lowest note / 1.5 |
+| rumble / wind still there | `"hp": <higher Hz>` (above 500 Hz is fine for high-voiced birds), never above the bird's lowest note / 1.5 |
 | high-cut too low | `"listen.lp": <higher Hz>` or 0 |
 | hiss or insects above the bird | `"listen.lp": <Hz just above the bird>` |
 | tone cut hurts the bird | `"listen.notch": 0` |
 | handling still audible / trim wrong | `"trim_s": [start, end]` in seconds; or `"listen.handling_db": 14` |
 | clicks left / bird notes damaged as clicks | `"listen.click_k": 9` / `"listen.declick": 0` |
-| too quiet / too loud | `"listen.target_db": -1` / `-6` (archive stays at −3 dB peak) |
+| too quiet / too loud | `"target_db": -1` / `-6` (both versions; prefix `archive.` or `listen.` for one) |
 | prefer archive | deliver the archive version only for that file |
 | wrong species group (owl taken as handling) | `"species": "barn owl"` |
 | skip a file | `"skip": true` |
@@ -110,30 +122,38 @@ The user may want to do it, or finish it, in Audacity (3.7):
   Delete on handling bursts stay manual.
 - Settings, menu paths, parameter names and scripting details: references/audacity.md.
 
-## Reading a recording chain from its spectrogram
-- **Sharp ceiling at ~7–7.5 kHz, soft gating between calls, level pumping**: a phone's voice
-  path (headset input in "call" mode, AGC, noise gate). Unrecoverable; keep the high-cut at the
-  edge to remove splatter.
-- **Peaks above 0 dBFS in a 32-bit float file**: not lost, only scaled down. **Flat or rounded
-  tops with splatter above the band edge**: overload before the converter or a limiter; the
-  listen version declips (band-limited) but cannot undo everything.
-- **Low level, broadband hiss**: gain added later raises the hiss too; light noise reduction is
-  what the listen version is for. **Narrow steady lines** (crickets, cicadas, engines): band-cuts
-  if outside the bird band. **Broad insect chorus**: leave it, or a high-cut if it sits above the
-  bird.
+## Reading a phone recording from its spectrogram
+- **Level close to 0 dBFS, pumping between loud and quiet passages**: the phone's automatic gain
+  (AGC). Normal; the level step mostly leaves these alone.
+- **Strong energy below ~150 Hz in gusts**: wind on the phone's microphone. The low-cut rises to
+  500 Hz, or 1 kHz in strong wind, but never above the bird's lowest note / 1.5.
+- **Short broadband thumps with low-frequency weight**: handling (fingers, case, pocket). Trimmed
+  at the ends, lowered in level in the archive version, low-cut locally in the listen version.
+- **Sharp ceiling at ~7–8 kHz**: the phone recorded in call mode, over Bluetooth or through a
+  codec. Unrecoverable ("never invent bandwidth"); the listen high-cut sits at the edge.
+- **Flat tops at full scale**: hard clipping (too close or too loud). The listen version declips;
+  the archive version keeps it.
+- **Narrow steady lines** (crickets, cicadas, engines): band-cuts in the listen version if outside
+  the bird band. **Broad insect chorus**: leave it, or a high-cut if it sits above the bird.
+- Very quiet files with hiss (an external microphone through a headset adapter): the gain
+  raises the hiss too; light noise reduction is what helps.
 More in references/practice.md (§8 on phones) and references/processing.md (known limits).
 
 ## Pitfalls
 - Low-frequency detectors take **owl hoots, dove coos, bittern booms and poorwill calls for
   handling noise**. The handling test is tonality-aware and uses the species group, but check
   yellow marks on low-voiced species and never let a trim cut a call.
-- On overloaded phone files the bird band's low end can read ~86 Hz (distortion), so the low-cut
-  falls back to 100 Hz: safe, but set `listen.hp` if rumble remains.
+- In loud wind the bird band's low end can read ~86 Hz (the wind itself passes as an event), so
+  the low-cut falls back to 100 Hz: safe, but set `hp` if rumble remains.
+- Species words are matched in the file name with underscores and digits ignored
+  (`06_00_horned_owl` = owl). Misspelled names fall through: pass `--species` or `"species"`.
 - The bird band covers every sound event, including other species: filters set from it keep
   background birds. Removing other species is never done.
 - Very quiet files hit the 40 dB gain cap; the hiss comes up with them.
 - Keep 1–3 s of background before and after the bird for Macaulay; already tightly cropped
   files get no further trim at the start or end unless there is handling.
+- The page plays all three rows at the same loudness. Where the archive version only changed the
+  level, it looks and sounds like the original, and the row says so.
 - Never upload the listen version to eBird/Macaulay. For xeno-canto prefer archive; a listen
   version is acceptable only with its processing note in Remarks.
 
