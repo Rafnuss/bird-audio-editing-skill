@@ -116,7 +116,10 @@ Skipped when it would not be clearly above the global low-cut.
 steady tone outside the bird band, depth = prominence + 3 dB, at most 24 dB, so the tone ends near
 the background rather than in a hole.
 
-**Noise reduction**: listen 6 dB on every file; archive 3 dB (`archive.nr_db`), only when the
+**Noise reduction**: listen 6 dB on every file, raised to 9 dB (`nr_strong_db`) when the bird is
+less than `nr_strong_below` (15 dB) above its background and the 9 dB result adds no graininess
+(otherwise it falls back to 6 dB): 14 of 28 phone test files, graininess 0.06–0.54 dB against a
+1.5 dB limit. Archive 3 dB (`archive.nr_db`), only when the
 bird band's events are less than `nr_need_db` (25 dB) above its background (`event_bg_db` in the
 report), i.e. where the background is audible: 23 of 28 phone test files. Macaulay's rules allow
 none; the user accepted this light pass and it is declared. `"archive.nr_db": 0` turns it off.
@@ -173,6 +176,10 @@ text to paste into eBird media notes or xeno-canto Remarks).
   52–70 dB above 15–18 kHz), where a phone's own microphone always keeps a noise floor (6–36 dB).
 - Broad insect choruses that pulse count as events, so the high-cut stays above them. Use
   `listen.lp` (for example 3500 for a poorwill under a 4–7 kHz chorus).
+- Knocks, taps and rustle that light up every frequency count as events too, and keep the
+  high-cut far above the song (trogon: song 1.1–2 kHz, band read up to 11 kHz, so 3–12 kHz hiss
+  stayed). Excluding broadband frames or using a median event spectrum broke other files
+  (swallow notes are broadband; several bands vanished), so set `listen.lp` by hand.
 - Very quiet files (peak below −30 dBFS) hit the 40 dB gain cap.
 - The click detector can flag woodpecker taps or bill snaps on a quiet background; check the
   white marks on the review page and set `listen.declick=0` if needed.

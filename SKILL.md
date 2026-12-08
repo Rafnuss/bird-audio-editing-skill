@@ -10,7 +10,7 @@ Two outputs per recording, both written next to (never over) the original:
 | Version | For | What it does |
 |---|---|---|
 | **archive** | eBird / Macaulay Library, xeno-canto | trim handling noise at the ends; low-cut (24 dB/oct) only if low noise is ≥ 10 dB above the bird, up to 500 Hz (1 kHz in strong wind), always below the bird; light 3 dB noise reduction only where the background is within 25 dB of the bird; the bird's peak to −3 dBFS (handling thumps excluded and lowered). |
-| **listen** | listening, talks, a declared xeno-canto upload | declip, click repair, adaptive low-cut 100–500 Hz, high-cut above the bird, band-cuts on steady insect tones outside the bird band, local low-cut on handling bursts, light noise reduction (6 dB), level. |
+| **listen** | listening, talks, a declared xeno-canto upload | declip, click repair, adaptive low-cut 100–500 Hz, high-cut above the bird, band-cuts on steady insect tones outside the bird band, local low-cut on handling bursts, light noise reduction (6 dB; 9 dB when the bird is less than 15 dB over the hiss and the result stays clean), level. |
 
 Why two: Macaulay Library rejects heavy filtering, removing insects or other birds and
 reconstructed sound, and tags offenders "Over-edited" or "Artificial" (hidden). Its rules also
@@ -34,7 +34,8 @@ trusting the defaults.
    high-cut above the highest; steady tones inside the bird band are reported, not cut. Owls,
    doves, bitterns, nightjars and other low voices cap the low-cut at 100–200 Hz (species words
    in the file name or `--species`).
-4. **Noise reduction is light**: listen 6 dB on the Audacity scale (5–7 dB), archive 3 dB and
+4. **Noise reduction is light**: listen 6 dB on the Audacity scale (5–7 dB; 9 dB on hissy files if no
+   graininess appears), archive 3 dB and
    only where the background is audible. A second pass only if the first is clean. Listen for watery, warbling or "underwater" artifacts and for a bird that
    loses its soft notes or reverb tail. Less is better than more.
 5. **Declare the processing** with the upload (eBird media notes, xeno-canto Remarks). The text is

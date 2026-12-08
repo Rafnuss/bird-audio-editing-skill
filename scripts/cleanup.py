@@ -91,6 +91,7 @@ PROFILES = {
         COMMON,
         declip=1, declip_frac=0.88, declip_iters=80,
         declick=1, handling_fix=1, notch=1, nr_db=6.0, nr_passes=1,
+        nr_strong_db=9.0, nr_strong_below=15.0,   # bird less than 15 dB over the hiss: 9 dB if clean
         nr_std=1.5, nr_freq_smooth_hz=300, nr_time_smooth_ms=60,
         nr_artifact_db=1.5,   # stop (or refuse a 2nd pass) when background "graininess" grows more
         hp="auto", hp_need_db=-99.0,
@@ -458,7 +459,9 @@ def analyze(x, sr, species=None, profile="listen", overrides=None):
         if lo is not None:
             hp = min(cap, lo / p["hp_margin"])
             why = f"bird band starts at {lo:.0f} Hz"
-            if hp_max > p["hp_max"] and lo / p["hp_margin"] > p["hp_max"]:
+            if grp and hp >= grp["cap"] and lo / p["hp_margin"] > grp["cap"]:
+                why += f"; kept at {grp['cap']:.0f} Hz for {grp['label']} (low notes)"
+            elif hp_max > p["hp_max"] and lo / p["hp_margin"] > p["hp_max"]:
                 why += f"; strong wind/rumble ({R['wind_db']:+.0f} dB): cut-off allowed above {p['hp_max']:.0f} Hz"
         else:
             hp = min(cap, p["hp_default"])
@@ -719,23 +722,38 @@ def clean(x, sr, R):
             lo_n, hi_n = (R["hp"]["hz"] or 100), (R["lp"]["hz"] or edge or 0.45 * sr)
             bg = R["_"]["bg"]
             passes = []
+            nr_db = p["nr_db"]
+            strong = p.get("nr_strong_db", 0) > nr_db and R.get("event_bg_db") is not None \
+                and R["event_bg_db"] < p.get("nr_strong_below", -99)
             for k in range(int(p.get("nr_passes", 1))):
                 noise = np.concatenate([y[int(a * sr):int(b * sr)] for a, b in R["noise_profile"]])
-                prop = 1 - 10 ** (-p["nr_db"] / 20)
+                if k == 0 and strong:
+                    prop = 1 - 10 ** (-p["nr_strong_db"] / 20)
+                    z = nr.reduce_noise(y=y, sr=sr, y_noise=noise, stationary=True, prop_decrease=prop,
+                                        n_fft=2048, n_std_thresh_stationary=p["nr_std"],
+                                        freq_mask_smooth_hz=p["nr_freq_smooth_hz"],
+                                        time_mask_smooth_ms=p["nr_time_smooth_ms"])
+                    mi, dl = musical_index(y, z, sr, bg, lo_n, hi_n)
+                    if mi is None or mi <= p["nr_artifact_db"]:
+                        nr_db = p["nr_strong_db"]
+                        passes.append(dict(pass_=1, kept=True, db=nr_db, graininess_db=mi, bg_change_db=dl))
+                        y = z
+                        continue
+                prop = 1 - 10 ** (-nr_db / 20)
                 z = nr.reduce_noise(y=y, sr=sr, y_noise=noise, stationary=True, prop_decrease=prop,
                                     n_fft=2048, n_std_thresh_stationary=p["nr_std"],
                                     freq_mask_smooth_hz=p["nr_freq_smooth_hz"],
                                     time_mask_smooth_ms=p["nr_time_smooth_ms"])
                 mi, dl = musical_index(y, z, sr, bg, lo_n, hi_n)
                 if k > 0 and mi is not None and mi > p["nr_artifact_db"]:
-                    passes.append(dict(pass_=k + 1, kept=False, graininess_db=mi, bg_change_db=dl))
+                    passes.append(dict(pass_=k + 1, kept=False, db=nr_db, graininess_db=mi, bg_change_db=dl))
                     break
-                passes.append(dict(pass_=k + 1, kept=True, graininess_db=mi, bg_change_db=dl))
+                passes.append(dict(pass_=k + 1, kept=True, db=nr_db, graininess_db=mi, bg_change_db=dl))
                 y = z
             if c == 0:
                 R["nr_passes"] = passes
                 kept = sum(q["kept"] for q in passes)
-                done.append(f"noise reduction {p['nr_db']:.0f} dB x{kept} (spectral gating, "
+                done.append(f"noise reduction {nr_db:.0f} dB x{kept} (spectral gating, "
                             f"profile from the quietest {p['profile_s']:.0f}-s stretches)")
         Y[:, c] = y
 
