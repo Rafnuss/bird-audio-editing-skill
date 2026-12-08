@@ -118,7 +118,7 @@ the background rather than in a hole.
 
 **Noise reduction**: listen 6 dB on every file; archive 3 dB (`archive.nr_db`), only when the
 bird band's events are less than `nr_need_db` (25 dB) above its background (`event_bg_db` in the
-report), i.e. where the background is audible: 24 of 30 phone test files. Macaulay's rules allow
+report), i.e. where the background is audible: 23 of 28 phone test files. Macaulay's rules allow
 none; the user accepted this light pass and it is declared. `"archive.nr_db": 0` turns it off.
 `noisereduce` in stationary mode with the profile above.
 `nr_db` is on the Audacity scale: noise bins are multiplied by 10^(−dB/20), so 6 dB = ×0.5
@@ -136,7 +136,7 @@ brought to `target_db` (−3 dBFS; the user's experience: right for ~95 % of fil
 clicks that then exceed `level_ceil_db` (−1 dBFS) get a smooth local gain reduction (20 ms hold,
 10 ms ramps), reported as "N handling thump(s) lowered by up to X dB". If the background (RMS of
 the background frames) would sit above `bg_max_db` (−24 dBFS), the target is lowered by up to
-`bg_max_cut_db` (6 dB): 2 of 30 phone test files. The listen version keeps a soft limiter above
+`bg_max_cut_db` (6 dB): 2 of 28 phone test files. The listen version keeps a soft limiter above
 −1.9 dBFS. Gain is capped at `max_gain_db` (40 dB); `background_dbfs` in the report gives the
 final background level. Very quiet phone files get loud hiss when amplified (practice.md §8); that
 is the main reason to keep the light noise reduction in the listen version.
@@ -166,9 +166,11 @@ text to paste into eBird media notes or xeno-canto Remarks).
 - In loud wind, or on overloaded files, the bird band's low end can read about 86 Hz (wind or
   distortion passes as an event), so the low-cut falls back to 100 Hz: safe, but not adaptive.
   Set `hp` by hand if rumble remains.
-- Defaults were tuned on 30 phone recordings (built-in microphone, 16-bit, Mexico 2026); files
+- Defaults were tuned on 28 phone recordings (built-in microphone, 16-bit, Mexico 2026); files
   from an external microphone through an adapter behaved differently (call-mode band limit,
-  overload, hiss) and were left out of the calibration.
+  overload, hiss) and were left out of the calibration. Two of them had been filed with the phone
+  recordings; they gave themselves away by having *nothing* above 7.5 kHz (the 1–3 kHz band
+  52–70 dB above 15–18 kHz), where a phone's own microphone always keeps a noise floor (6–36 dB).
 - Broad insect choruses that pulse count as events, so the high-cut stays above them. Use
   `listen.lp` (for example 3500 for a poorwill under a 4–7 kHz chorus).
 - Very quiet files (peak below −30 dBFS) hit the 40 dB gain cap.

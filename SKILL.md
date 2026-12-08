@@ -130,7 +130,10 @@ The user may want to do it, or finish it, in Audacity (3.7):
 - **Short broadband thumps with low-frequency weight**: handling (fingers, case, pocket). Trimmed
   at the ends, lowered in level in the archive version, low-cut locally in the listen version.
 - **Sharp ceiling at ~7–8 kHz**: the phone recorded in call mode, over Bluetooth or through a
-  codec. Unrecoverable ("never invent bandwidth"); the listen high-cut sits at the edge.
+  codec. Unrecoverable ("never invent bandwidth"); the listen high-cut sits at the edge. If there
+  is *nothing at all* above it (no noise floor, 50+ dB down), the sound came through the headset
+  input (an external microphone), not the phone's own microphone: say so, and don't use such
+  files to judge the defaults.
 - **Flat tops at full scale**: hard clipping (too close or too loud). The listen version declips;
   the archive version keeps it.
 - **Narrow steady lines** (crickets, cicadas, engines): band-cuts in the listen version if outside
