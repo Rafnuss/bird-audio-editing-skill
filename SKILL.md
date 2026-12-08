@@ -126,8 +126,7 @@ use `processed/archive` instead when preparing uploads.
 
 Before uploading anything, read `references/ebird-upload.md`. It covers the Manage Media page,
 the 10 MB limit of the Chrome extension, the equipment and comment fields, and the rule to ask
-before every upload. Species are confirmed by the user on the species review page
-(`species_review.py`), never guessed from file names; upload one checklist at a time.
+before every upload. Always upload the **archive** version.
 
 ## Audacity
 The user may want to do it, or finish it, in Audacity (3.7):
