@@ -37,6 +37,13 @@ def _peak_db(R, default):
     return float(m.group(1)) if m else default
 
 
+def _trim_text(R):
+    """'0–2.10 s and 40.00–41.50 s', leaving out an end that is not trimmed."""
+    tr, dur = R.get("trim", [0, R.get("dur", 0)]), R.get("dur", 0)
+    parts = ([f"0–{tr[0]:.2f} s"] if tr[0] > 0.05 else []) + ([f"{tr[1]:.2f}–{dur:.2f} s"] if dur - tr[1] > 0.05 else [])
+    return " and ".join(parts)
+
+
 def macro_lines(R):
     """Commands that can be parameterised in a macro or through the pipe. Noise Reduction cannot:
     its noise profile is captured interactively (see recipe)."""
@@ -68,9 +75,8 @@ def recipe_markdown(L, A=None):
     if A:
         s += ["## Archive version (eBird / Macaulay Library)", ""]
         n = 1
-        tr = A.get("trim", [0, A.get("dur", 0)])
-        if tr[0] > 0.05 or A["dur"] - tr[1] > 0.05:
-            s.append(f"{n}. Trim: delete 0–{tr[0]:.2f} s and {tr[1]:.2f}–{A['dur']:.2f} s "
+        if _trim_text(A):
+            s.append(f"{n}. Trim: delete {_trim_text(A)} "
                      "(handling noise at the ends). Keep 1–3 s of background before and after the bird.")
             n += 1
         if A.get("hp", {}).get("hz"):
@@ -106,9 +112,8 @@ def recipe_markdown(L, A=None):
     s += ["## Listening version (light restoration)", ""]
     n = 1
     R = L
-    tr = R.get("trim", [0, R.get("dur", 0)])
-    if tr[0] > 0.05 or R["dur"] - tr[1] > 0.05:
-        s.append(f"{n}. Trim 0–{tr[0]:.2f} s and {tr[1]:.2f}–{R['dur']:.2f} s.")
+    if _trim_text(R):
+        s.append(f"{n}. Trim: delete {_trim_text(R)}.")
         n += 1
     c = R.get("clipping", {})
     if c.get("kind"):

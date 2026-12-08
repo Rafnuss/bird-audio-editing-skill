@@ -696,7 +696,7 @@ def clean(x, sr, R):
         if p.get("declick") and R["_"]["clicks"]:
             ok = sum(bool(ar_interpolate(y, a, b)) for a, b in R["_"]["clicks"])
             if c == 0 and ok:
-                done.append(f"repaired {ok} clicks (AR interpolation, a few ms each)")
+                done.append(f"repaired {ok} click{'s' if ok > 1 else ''} (AR interpolation, a few ms each)")
         if R["hp"]["hz"]:
             y = zp(signal.butter(R["hp"]["order"], R["hp"]["hz"], "highpass", fs=sr, output="sos"), y)
             if c == 0:
