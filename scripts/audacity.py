@@ -14,6 +14,7 @@ mod-script-pipe = Enabled, then restart Audacity.
 """
 import json
 import os
+import re
 import sys
 import time
 
@@ -22,6 +23,18 @@ ROLLOFF = {6: "dB6", 12: "dB12", 24: "dB24", 36: "dB36", 48: "dB48"}
 
 def _hz(v):
     return f"{v / 1000:.1f} kHz" if v >= 1000 else f"{v:.0f} Hz"
+
+
+def _nr_db(R, default):
+    """dB of the kept noise-reduction pass(es) in a report (6, 9, or an override)."""
+    kept = [q["db"] for q in R.get("nr_passes") or [] if q.get("kept")]
+    return f"{kept[0]:.0f} dB" + (f" x{len(kept)}" if len(kept) > 1 else "") if kept else f"{default:.0f} dB"
+
+
+def _peak_db(R, default):
+    """Final peak level from the report's level line ('..., peak -2.7 dBFS)')."""
+    m = re.search(r"peak (-?\d+(?:\.\d+)?) dBFS", next((d for d in R.get("done", []) if d.startswith("level")), ""))
+    return float(m.group(1)) if m else default
 
 
 def macro_lines(R):
@@ -40,8 +53,8 @@ def macro_lines(R):
             out.append(f'FilterCurve:f0="{lo - q["bw"] / 2:.0f}" v0="0" f1="{lo:.0f}" v1="-{q["cut_db"]:.0f}" '
                        f'f2="{hi:.0f}" v2="-{q["cut_db"]:.0f}" f3="{hi + q["bw"] / 2:.0f}" v3="0" '
                        'FilterLength="8191" InterpolateLin="0" InterpolationMethod="B-spline"')
-    peak = -3.0 if R.get("profile") == "archive" else -1.0
-    out.append(f'Normalize:ApplyVolume="1" PeakLevel="{peak}" RemoveDcOffset="1" StereoIndependent="0"')
+    peak = _peak_db(R, -3.0)
+    out.append(f'Normalize:ApplyVolume="1" PeakLevel="{peak:.1f}" RemoveDcOffset="1" StereoIndependent="0"')
     return out
 
 
@@ -70,8 +83,9 @@ def recipe_markdown(L, A=None):
         if A.get("nr_passes"):
             a, b = A["noise_profile"][0]
             s.append(f"{n}. Light noise reduction: select {a:.1f}–{b:.1f} s (no bird), Effect > Noise Removal "
-                     "and Repair > Noise Reduction > Get Noise Profile; select all, Noise reduction 3 dB, "
-                     "Sensitivity 6, Frequency smoothing 6, Reduce. (Macaulay's rules allow none: declare it.)")
+                     f"and Repair > Noise Reduction > Get Noise Profile; select all, Noise reduction {_nr_db(A, 3)}, "
+                     "Sensitivity 6, Frequency smoothing 6, Reduce. (Macaulay's rules allow none: declare it, "
+                     "or skip this step for a strictly compliant file.)")
             n += 1
         lv = next((d for d in A.get("done", []) if d.startswith("level")), "")
         thumps = next((d for d in A.get("done", []) if "lowered by up to" in d), None)
@@ -80,8 +94,7 @@ def recipe_markdown(L, A=None):
                      "Effect > Volume and Compression > Amplify with a negative gain, before normalising.")
             n += 1
         tgt = "-3.0"
-        import re as _re
-        m = _re.search(r"to (-?\d+) dBFS", lv)
+        m = re.search(r"to (-?\d+) dBFS", lv)
         if m:
             tgt = f"{float(m.group(1)):.1f}"
         s.append(f"{n}. Normalize to the bird's loudest note: select a stretch with the bird but without "
@@ -142,11 +155,12 @@ def recipe_markdown(L, A=None):
         a, b = R["noise_profile"][0]
         s.append(f"{n}. Noise Reduction, two steps: select {a:.1f}–{b:.1f} s (no bird), Effect > Noise "
                  "Removal and Repair > Noise Reduction > Get Noise Profile. Then select all and open "
-                 "it again: Noise reduction 6 dB, Sensitivity 6.00, Frequency smoothing 6 bands, "
-                 "Reduce. Listen for watery or warbling artifacts; a second pass of 6 dB is allowed "
+                 f"it again: Noise reduction {_nr_db(R, 6)}, Sensitivity 6.00, Frequency smoothing 6 bands, "
+                 "Reduce. Listen for watery or warbling artifacts; a second pass is allowed "
                  "only if the first is clean.")
         n += 1
-    s.append(f"{n}. Effect > Volume and Compression > Normalize: Peak amplitude -1.0 dB.")
+    s.append(f"{n}. Effect > Volume and Compression > Normalize: Peak amplitude {_peak_db(R, -3.0):.1f} dB "
+             "(the scripts set the bird's level, not the loudest click, so this is approximate).")
     s.append("")
     s.append("Processing note for the upload: " + R.get("processing_note", ""))
     s.append("")

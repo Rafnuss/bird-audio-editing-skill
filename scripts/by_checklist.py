@@ -5,8 +5,9 @@ Usage:
   python3 by_checklist.py CHECKLISTS.csv SRC_DIR OUT_DIR [--observations OBS.csv] [--before-min 15]
                           [--subdir NAME] [--move] [--label TEXT] [--replace]
 
-CHECKLISTS.csv: one row per checklist with subId, isoObsDate ("YYYY-MM-DD HH:MM"), locName,
-latitude, longitude (the "checklists" export of eBird's "can you tan" / profile tools).
+CHECKLISTS.csv: one row per checklist with the eBird API 2.0 field names subId, isoObsDate
+("YYYY-MM-DD HH:MM"), locName, latitude, longitude (e.g. from the API's checklist feed, or
+"My eBird Data" renamed to these columns). OBS.csv: subId, commonName per observation.
 SRC_DIR: the WAV files to copy, named "YYYY-MM-DD HHMM ..." or "YYYY-MM-DD HH_MM...", for example
 the review's processed/listen folder.
 
@@ -94,6 +95,8 @@ def main(argv):
                          minutes_after_start=round((t - c["t"]).total_seconds() / 60) if c else "",
                          km_from_checklist=dist, location=c["locName"] if c else "",
                          species_on_checklist=hit, folder=os.path.join(folder, opts["--subdir"])))
+    if not rows:
+        sys.exit(f"no WAV files in {src}")
     idx = os.path.join(out, "index.csv")
     old = list(csv.DictReader(open(idx, encoding="utf-8"))) if os.path.exists(idx) else []
     for r in old:

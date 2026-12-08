@@ -129,6 +129,28 @@ def test_declip_converter_edge():
         assert e_new < 0.8 * e_old, (e_clip, e_old, e_new)
 
 
+def test_recover_crops():
+    """A 16-bit crop with clipped peaks is found in its float original and recovered."""
+    with tempfile.TemporaryDirectory() as d:
+        for sub in ("orig", "crops"):
+            os.makedirs(os.path.join(d, sub))
+        rng = np.random.default_rng(2)
+        n = int(20.0 * SR)
+        env = np.interp(np.arange(n), np.linspace(0, n, 40), rng.uniform(0.6, 1.0, 40))  # notes differ
+        x = 1.4 * env * song(20.0) + 0.002 * rng.standard_normal(n)        # peaks above 0 dBFS
+        sf.write(os.path.join(d, "orig", "2026-01-02 0700 site.wav"), x.astype(np.float32), SR, subtype="FLOAT")
+        a, b, g = int(3.1 * SR), int(11.7 * SR), 0.9
+        sf.write(os.path.join(d, "crops", "2026-01-02 0700 site wren.wav"),
+                 np.clip(g * x[a:b], -1, 1).astype(np.float32), SR, subtype="PCM_16")
+        out = os.path.join(d, "out")
+        r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "recover_crops.py"),
+                            os.path.join(d, "crops"), os.path.join(d, "orig"), out], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        y, sr = sf.read(os.path.join(out, "2026-01-02 0700 site wren.wav"))
+        assert len(y) == b - a and np.abs(y).max() > 1.1          # the peaks came back
+        assert np.max(np.abs(y - g * x[a:b])) < 1e-3
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

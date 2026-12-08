@@ -41,8 +41,10 @@ PROFILES_ORDER = ("archive", "listen")
 
 
 def species_of(base):
-    """Species words from file names like '2026-11-24 0741 Nov 24 • (lat, lon) ferr pygmy owl'."""
-    m = re.search(r"(?:\bMX\b|\))\s*(.*)$", base)
+    """Species words from Merlin-style names: '2026-11-24 0741 Nov 24 • (lat, lon) ferr pygmy owl'
+    or '... • Place, CC species words' (CC = a two-letter country code); else the name minus a
+    leading date and time."""
+    m = re.search(r"(?:\b[A-Z]{2}\b|\))\s*(.*)$", base)
     s = m.group(1) if m else re.sub(r"^\d{4}-\d\d-\d\d[ _]\d\d[_:]?\d\d\s*", "", base)
     s = re.sub(r"^[A-Z][a-z]{2} \d{1,2}\b\s*(•\s*)?", "", s.strip(" -_"))   # "Nov 26 bl crowned" -> "bl crowned"
     s = re.sub(r"[_\s]+", " ", s).strip()
@@ -166,7 +168,7 @@ def work(args):
     with open(os.path.join(out, "audacity", f"{rid}.md"), "w") as fh:
         fh.write(aud.recipe_markdown(reps["listen"], reps["archive"]))
     m = re.match(r"(\d{4}-\d\d-\d\d)[ _](\d\d)[_:]?(\d\d)", base)
-    loc = re.search(r"•\s*(.*?)(?:\bMX\b|\)|$)", base)
+    loc = re.search(r"•\s*(.*?)(?:\b[A-Z]{2}\b|\)|$)", base)
     info = dict(id=rid, file=os.path.basename(path), species=species, fmax=fmax, sr=sr, source=o["source"],
                 when=f"{m.group(1)} {m.group(2)}:{m.group(3)}" if m else "",
                 where=(loc.group(1).strip(" ,(") if loc else ""), dur=dur,
