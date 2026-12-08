@@ -1,0 +1,149 @@
+---
+name: bird-sound-cleanup
+description: Clean up bird field recordings (WAV) conservatively and review the result by ear. Use when asked to clean, denoise, filter, "improve" or "make nicer" bird sound recordings; to remove hiss, rumble, wind, handling noise, clicks, clipping or insect/cricket tones; to set a low-cut (high-pass, the "100–500 Hz filter") or high-cut (low-pass); to prepare recordings for eBird / Macaulay Library or xeno-canto upload or check what processing they allow; to compare original and processed versions with spectrograms; to diagnose a recording chain from its spectrograms (phone voice path, AGC, overload); or to get Audacity steps, macros or live Audacity control for bird audio.
+---
+
+# Bird sound cleanup
+
+Two outputs per recording, both written next to (never over) the original:
+
+| Version | For | What it does |
+|---|---|---|
+| **archive** | eBird / Macaulay Library, xeno-canto | trim handling noise at the ends; gentle low-cut (≤ 250 Hz, 12 dB/oct) only if low noise is ≥ 10 dB above the bird; peak −3 dBFS. Nothing else. |
+| **listen** | listening, talks, a declared xeno-canto upload | declip, click repair, adaptive low-cut 100–500 Hz, high-cut above the bird, band-cuts on steady insect tones outside the bird band, local low-cut on handling bursts, light noise reduction (6 dB), level. |
+
+Why two: Macaulay Library rejects any noise reduction ("AI or otherwise"), heavy filtering,
+removing insects or other birds, and reconstructed sound, and tags offenders "Over-edited" or
+"Artificial" (hidden). xeno-canto asks recordists to avoid filtering, and the sound of an upload
+can never be replaced later, only its metadata. Details and sources: references/archive-rules.md.
+
+## Rules that never bend
+1. **Originals are read only.** Write to a new output folder, not inside the source folder and not
+   into a folder another process writes to. `cleanup.py` refuses to overwrite its input.
+2. **Never invent bandwidth.** A phone voice path ends at ~7.4 kHz; nothing above it comes back.
+   No bandwidth extension, no AI "enhancement", no splicing.
+3. **Never cut into the bird.** The low-cut stays ≥ 1.5× below the lowest sound event, the
+   high-cut above the highest; steady tones inside the bird band are reported, not cut. Owls,
+   doves, bitterns, nightjars and other low voices cap the low-cut at 100–200 Hz (species words
+   in the file name or `--species`).
+4. **Noise reduction is light**: 5–7 dB on the Audacity scale (default 6). A second pass only if
+   the first is clean. Listen for watery, warbling or "underwater" artifacts and for a bird that
+   loses its soft notes or reverb tail. Less is better than more.
+5. **Declare the processing** with the upload (eBird media notes, xeno-canto Remarks). The text is
+   in `notes.csv` and each report's `processing_note`.
+6. **The user judges by ear** on the review page before anything is delivered.
+
+## Terminology (use these words with the user)
+**low-cut = high-pass**: removes everything below the cut-off (rumble, wind, handling, traffic).
+People often call the 100–500 Hz rumble filter a "low-pass"; it is a low-cut. **high-cut =
+low-pass**: removes everything above (hiss, insects above the bird). **band-cut / notch =
+band-stop**: one narrow band (a steady cricket or engine tone). Write "low-cut (high-pass)" and
+"high-cut (low-pass)" so nobody has to guess.
+
+## Workflow
+`S` = this skill's folder (`~/.claude/skills/bird-sound-cleanup`). Python runs through uv:
+`PY="uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib python"`.
+
+1. **Inputs and output folder.** List the files (WAV/FLAC; mono or stereo; any rate or bit
+   depth, kept on output). Choose an output folder outside the source. Ask which recordings if
+   there are many; 5–15 per review round works well.
+2. **Look first** (optional, for one or two files): `$PY $S/scripts/cleanup.py analyze FILE.wav`.
+   Tell the user what it found in plain words: band edge (chain limit), clipping, bird band,
+   handling bursts, clicks, steady tones, proposed low-cut and high-cut.
+3. **Build the review**: `$PY $S/scripts/review.py build OUT FILE... --jobs 6 [--title "…"]`
+   (5–20 s per file). Writes `processed/{archive,listen}/`, `reports/`, `audacity/`,
+   `notes.csv` and `index.html` (layout in the script's docstring).
+4. **Show it.** Serve with `python3 $S/scripts/review.py serve OUT --port 8791` (standard library
+   only; it exits after the user clicks *Send feedback*). In the Claude desktop app add a
+   `.claude/launch.json` entry that runs this command and open it with `preview_start`; elsewhere
+   run it in the background and give the URL. The page plays original / archive / listen at the
+   same loudness (keys 1/2/3 switch at the same moment, X toggles), with overlays for trim,
+   clipping (red), clicks (white), handling (yellow), noise profile (green), bird band and filter
+   lines.
+5. **Read `OUT/feedback.json`** (per recording: `id`, `file`, `tags` = the chips ticked, `note`)
+   and turn it into `overrides.json` (table below). Explain each change in one line. If the user
+   pastes copied feedback in the chat instead, use that.
+6. **Rebuild** with `--overrides overrides.json --iteration 2` into the same OUT, serve again.
+   Repeat until the user is happy. Keep `overrides.json` with the outputs: it is the record of
+   the manual decisions.
+7. **Deliver** `processed/archive/` and `processed/listen/` and the processing notes. Say which
+   version goes where (table at the top).
+
+### Feedback → overrides
+`overrides.json` keys match a substring of the file name (`"*"` = all files); `listen.` or
+`archive.` limits a setting to one version.
+
+| Feedback chip | Override (listen unless stated) |
+|---|---|
+| too much noise reduction / watery / artifacts | `"listen.nr_db": 4` (or 0 to switch it off) |
+| more noise reduction | `"listen.nr_db": 7`, or `"listen.nr_passes": 2` (second pass kept only if clean) |
+| low-cut too high | `"hp": <lower Hz>` for both versions; check the bird's lowest note on the spectrogram |
+| rumble / wind still there | `"listen.hp": <higher Hz>`, never above the bird's lowest note / 1.5 |
+| high-cut too low | `"listen.lp": <higher Hz>` or 0 |
+| hiss or insects above the bird | `"listen.lp": <Hz just above the bird>` |
+| tone cut hurts the bird | `"listen.notch": 0` |
+| handling still audible / trim wrong | `"trim_s": [start, end]` in seconds; or `"listen.handling_db": 14` |
+| clicks left / bird notes damaged as clicks | `"listen.click_k": 9` / `"listen.declick": 0` |
+| too quiet / too loud | `"listen.target_db": -1` / `-6` (archive stays at −3 dB peak) |
+| prefer archive | deliver the archive version only for that file |
+| wrong species group (owl taken as handling) | `"species": "barn owl"` |
+| skip a file | `"skip": true` |
+
+All settings, defaults and the detection logic: references/processing.md.
+
+## One file from the command line
+```
+$PY $S/scripts/cleanup.py clean IN.wav OUT.wav --profile listen --set nr_db=5 --set hp=150 --report OUT.json
+```
+`--profile archive` for the upload version. `--set` takes any setting
+(`--set 'trim_s=[2.5,41]'`).
+
+## Audacity
+The user may want to do it, or finish it, in Audacity (3.7):
+- **Recipe**: every build writes `OUT/audacity/<id>.md`, the same processing as Audacity menu
+  steps with the exact values (`python3 $S/scripts/audacity.py recipe LISTEN.json ARCHIVE.json`).
+- **Macro**: `audacity.py macro REPORT.json OUT.txt` writes the filter and normalise lines
+  (import in Tools > Macro Manager).
+- **Live control**: `audacity.py check | open FILE... | apply REPORT.json` through
+  mod-script-pipe. It must be enabled once: Audacity > Settings > Modules > mod-script-pipe =
+  Enabled, restart Audacity. Noise Reduction (needs an interactive noise profile) and Spectral
+  Delete on handling bursts stay manual.
+- Settings, menu paths, parameter names and scripting details: references/audacity.md.
+
+## Reading a recording chain from its spectrogram
+- **Sharp ceiling at ~7–7.5 kHz, soft gating between calls, level pumping**: a phone's voice
+  path (headset input in "call" mode, AGC, noise gate). Unrecoverable; keep the high-cut at the
+  edge to remove splatter.
+- **Peaks above 0 dBFS in a 32-bit float file**: not lost, only scaled down. **Flat or rounded
+  tops with splatter above the band edge**: overload before the converter or a limiter; the
+  listen version declips (band-limited) but cannot undo everything.
+- **Low level, broadband hiss**: gain added later raises the hiss too; light noise reduction is
+  what the listen version is for. **Narrow steady lines** (crickets, cicadas, engines): band-cuts
+  if outside the bird band. **Broad insect chorus**: leave it, or a high-cut if it sits above the
+  bird.
+More in references/practice.md (§8 on phones) and references/processing.md (known limits).
+
+## Pitfalls
+- Low-frequency detectors take **owl hoots, dove coos, bittern booms and poorwill calls for
+  handling noise**. The handling test is tonality-aware and uses the species group, but check
+  yellow marks on low-voiced species and never let a trim cut a call.
+- On overloaded phone files the bird band's low end can read ~86 Hz (distortion), so the low-cut
+  falls back to 100 Hz: safe, but set `listen.hp` if rumble remains.
+- The bird band covers every sound event, including other species: filters set from it keep
+  background birds. Removing other species is never done.
+- Very quiet files hit the 40 dB gain cap; the hiss comes up with them.
+- Keep 1–3 s of background before and after the bird for Macaulay; already tightly cropped
+  files get no further trim at the start or end unless there is handling.
+- Never upload the listen version to eBird/Macaulay. For xeno-canto prefer archive; a listen
+  version is acceptable only with its processing note in Remarks.
+
+## References
+- references/archive-rules.md: Macaulay/eBird and xeno-canto rules with quotes and URLs, what
+  each version may contain, how to declare processing.
+- references/practice.md: recordist and restoration practice (filter frequencies by group,
+  noise-reduction amounts, artifacts, order of operations, phone recording), with sources and
+  open disagreements.
+- references/audacity.md: Audacity 3.7 effects (Noise Reduction, High/Low-Pass, Notch, Filter
+  Curve, Click Removal, Clip Fix, spectral editing), macros and mod-script-pipe.
+- references/processing.md: what the scripts detect and decide, every setting, report fields,
+  known limits.

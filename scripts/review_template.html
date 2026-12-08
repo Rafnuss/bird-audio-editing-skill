@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recording cleanup review</title>
+<style>
+:root{--bg:#111316;--panel:#1a1d22;--panel2:#22262c;--text:#e7e9ec;--muted:#98a0aa;--line:#2b3038;--accent:#7cc7ff;--warn:#ffcf5a;--bad:#ff7a7a;--good:#8fe0a4;--freq:#7cf0ff;--tone:#ff8cf0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{position:sticky;top:0;z-index:20;background:rgba(17,19,22,.96);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 20px}
+.hrow{display:flex;gap:14px;align-items:center;flex-wrap:wrap;max-width:1500px;margin:0 auto}
+h1{font-size:16px;margin:0;font-weight:600}
+.sub{color:var(--muted);font-size:12.5px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:14px;height:10px;vertical-align:-1px;margin-right:5px;border-radius:2px}
+main{max-width:1500px;margin:0 auto;padding:16px 20px 120px}
+.intro{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-bottom:16px;color:#cfd4da;font-size:13.5px}
+.intro b{color:var(--text)}
+.intro kbd{background:#2b3038;border:1px solid #3a414b;border-radius:4px;padding:0 5px;font-size:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px 16px;margin:0 0 18px;scroll-margin-top:70px}
+.card.active{border-color:#3d5a73}
+.ctop{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.card h2{font-size:15.5px;margin:0;font-weight:600}
+.card h2 .n{color:var(--muted);font-weight:500;margin-right:6px}
+.meta{color:var(--muted);font-size:12.5px}
+.tags{margin-top:6px}
+.tags span{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:10px;background:var(--panel2);margin:3px 5px 0 0;color:#cfd4da}
+.tags span.issue{background:#3a2326;color:#ffc2c2}
+.tags span.fix{background:#1d3325;color:#b4ecc2}
+.tags span.arch{background:#1f2b3a;color:#b9d8ff}
+.pair{margin-top:10px}
+.row{display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:center;margin-top:6px}
+.lab{font-size:12px;color:var(--muted);line-height:1.25;cursor:pointer}
+.lab b{display:block;color:var(--text);font-size:13px;font-weight:600}
+.lab.on b{color:var(--accent)}
+.spec{position:relative;cursor:crosshair;border-radius:5px;overflow:hidden;background:#3a3d42;user-select:none}
+.spec img{display:block;width:100%;height:auto;aspect-ratio:1600/260}
+.ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 4px #000;pointer-events:none;display:none}
+.trim{position:absolute;top:0;bottom:0;pointer-events:none;background:repeating-linear-gradient(135deg,rgba(255,122,122,.28) 0 6px,rgba(255,122,122,.08) 6px 12px)}
+.clip{position:absolute;top:0;height:5px;background:var(--bad);pointer-events:none}
+.click{position:absolute;top:0;height:9px;width:2px;background:#fff;pointer-events:none}
+.duck{position:absolute;bottom:0;height:5px;background:var(--warn);pointer-events:none}
+.np{position:absolute;bottom:6px;height:3px;background:var(--good);pointer-events:none;opacity:.8}
+.hl{position:absolute;left:0;right:0;height:0;border-top:1px dashed var(--freq);pointer-events:none;opacity:.85}
+.hl.tone{border-top:1px dotted var(--tone)}
+.hl span{position:absolute;right:4px;top:-13px;font-size:10px;color:var(--freq);text-shadow:0 0 3px #000}
+.hl.tone span{color:var(--tone)}
+.bb{position:absolute;left:0;width:4px;background:var(--good);pointer-events:none;opacity:.9}
+.fl{position:absolute;left:7px;font-size:10px;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000;pointer-events:none;transform:translateY(50%)}
+.taxis{position:relative;height:16px;margin-left:102px;font-size:10.5px;color:var(--muted)}
+.taxis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.taxis span::before{content:"";position:absolute;left:50%;top:-4px;height:4px;border-left:1px solid #4a515b}
+.ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 0 102px}
+button{background:#2a3038;color:var(--text);border:1px solid #3b424c;border-radius:6px;padding:5px 11px;cursor:pointer;font-size:13px;font-family:inherit}
+button:hover{background:#323a44}
+button.on{background:var(--accent);border-color:var(--accent);color:#06121c}
+.time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12.5px;min-width:150px}
+.fb{margin:10px 0 0 102px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.chips button{font-size:12px;padding:2px 9px;border-radius:12px}
+textarea{width:100%;min-height:42px;resize:vertical;background:#13161a;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit;font-size:13px}
+textarea:focus{outline:1px solid #3d5a73}
+details{margin:8px 0 0 102px;color:var(--muted);font-size:12.5px}
+details pre{white-space:pre-wrap;background:#13161a;border:1px solid var(--line);border-radius:6px;padding:8px;color:#cfd4da;font-size:12px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2a3038;border:1px solid #3b424c;padding:8px 14px;border-radius:8px;display:none;z-index:30;max-width:80vw}
+@media (max-width:700px){.row{grid-template-columns:1fr}.taxis,.ctl,.fb,details{margin-left:0}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hrow">
+    <h1 id="title">Recording cleanup review</h1>
+    <span class="sub" id="subt"></span>
+    <span style="flex:1"></span>
+    <div class="legend">
+      <span><i style="background:repeating-linear-gradient(135deg,rgba(255,122,122,.6) 0 3px,rgba(255,122,122,.2) 3px 6px)"></i>trimmed</span>
+      <span><i style="background:var(--bad)"></i>clipped</span>
+      <span><i style="background:#fff"></i>click</span>
+      <span><i style="background:var(--warn)"></i>handling</span>
+      <span><i style="background:var(--good)"></i>bird band / noise profile</span>
+      <span><i style="border-top:2px dashed var(--freq);height:0"></i>filters</span>
+      <span><i style="border-top:2px dotted var(--tone);height:0"></i>tone cut</span>
+    </div>
+    <button id="copyall" title="Copy every note, to paste into the chat">Copy feedback</button>
+    <button id="send" class="on" title="Save feedback.json for Claude (needs review.py serve)">Send feedback</button>
+  </div>
+</header>
+<main>
+  <div class="intro" id="intro"></div>
+  <div id="list"></div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const DATA = /*__DATA__*/null;
+const $ = (s, el=document) => el.querySelector(s);
+const fmt = s => { s = Math.max(0, s); const m = Math.floor(s/60); return m + ":" + (s - m*60).toFixed(1).padStart(4, "0"); };
+const store = { get(k){ try { return localStorage.getItem(k) || ""; } catch(e){ return ""; } },
+                set(k,v){ try { localStorage.setItem(k, v); } catch(e){} } };
+const KINDS = ["orig", "archive", "listen"];
+const LABEL = {orig: ["Original", "same level only"], archive: ["Archive", "eBird / Macaulay"], listen: ["Listen", "light restoration"]};
+const CHIPS = ["good", "prefer archive", "too much noise reduction", "watery / artifacts", "more noise reduction",
+               "low-cut too high", "high-cut too low", "tone cut hurts the bird", "handling still audible",
+               "clicks left", "trim wrong", "too quiet", "too loud"];
+
+$("#title").textContent = DATA.title;
+document.title = DATA.title;
+$("#subt").textContent = `Iteration ${DATA.iteration} · ${DATA.recs.length} recordings · built ${DATA.built}`;
+$("#intro").innerHTML = `<b>How to use:</b> click a spectrogram to play from that point.
+  <kbd>1</kbd> original · <kbd>2</kbd> archive · <kbd>3</kbd> listen switch at the same moment
+  (or click the row label); <kbd>X</kbd> toggles original ↔ last processed; <kbd>Space</kbd> play/pause;
+  <kbd>←</kbd>/<kbd>→</kbd> skip 2&nbsp;s. All three are at about the same loudness, so judge the sound, not the volume.<br>
+  <b>Archive</b> = what may go to eBird / Macaulay Library (trim, gentle low-cut only if needed, −3&nbsp;dB peak; no noise reduction).
+  <b>Listen</b> = light restoration (declip, clicks, adaptive filters, tone cuts, 6&nbsp;dB noise reduction) for listening, talks,
+  or a declared xeno-canto upload. Tick chips or write notes, then <b>Send feedback</b> (or Copy feedback and paste it in the chat).`;
+
+let cur = null;   // {c, k, a}
+let lastProc = "listen";
+const cards = [];
+
+function issues(r){
+  const L = r.listen, out = [];
+  if (L.band_edge && L.band_edge < 8000) out.push(["issue", `phone voice path: nothing above ${(L.band_edge/1000).toFixed(1)} kHz`]);
+  else if (L.band_edge) out.push(["issue", `band edge ${(L.band_edge/1000).toFixed(1)} kHz`]);
+  else out.push(["", "full bandwidth"]);
+  if (L.clipping.kind) out.push(["issue", `${L.clipping.kind}: peak ${L.clipping.peak_db > 0 ? "+" : ""}${L.clipping.peak_db} dBFS, ${L.clipping.over_fs_pct}% over`]);
+  else if (L.clipping.peak_db < -20) out.push(["issue", `very quiet: peak ${L.clipping.peak_db} dBFS`]);
+  if (L.lowfreq_pct > 40) out.push(["issue", `rumble/wind: ${L.lowfreq_pct}% of energy below 200 Hz`]);
+  if (L.bird_band) out.push(["", `bird band ${L.bird_band[0]}–${L.bird_band[1]} Hz`]);
+  else out.push(["issue", "bird band not measurable"]);
+  if (L.species_group) out.push(["", `low-voiced group: ${L.species_group}`]);
+  if (L.clicks_note) out.push(["issue", L.clicks_note]);
+  return out;
+}
+function fixTags(R, cls){ return (R.done || []).map(t => `<span class="${cls}">${t}</span>`).join(""); }
+
+function overlay(spec, r, kind){
+  const R = kind === "orig" ? r.listen : r[kind];
+  const pct = s => (100 * s / r.dur) + "%";
+  const fy = f => (100 * f / r.fmax) + "%";
+  if (kind === "orig") {
+    const L = r.listen;
+    if (L.trim[0] > 0.05) spec.insertAdjacentHTML("beforeend", `<div class="trim" style="left:0;width:${pct(L.trim[0])}"></div>`);
+    if (r.dur - L.trim[1] > 0.05) spec.insertAdjacentHTML("beforeend", `<div class="trim" style="left:${pct(L.trim[1])};right:0"></div>`);
+    for (const [a,b] of L.clip_regions) spec.insertAdjacentHTML("beforeend", `<div class="clip" style="left:${pct(a)};width:calc(${pct(b-a)} + 1px)"></div>`);
+    for (const [a] of L.clicks) spec.insertAdjacentHTML("beforeend", `<div class="click" style="left:${pct(a)}"></div>`);
+    for (const [a,b] of L.handling) spec.insertAdjacentHTML("beforeend", `<div class="duck" style="left:${pct(a)};width:calc(${pct(b-a)} + 1px)"></div>`);
+    for (const [a,b] of L.noise_profile) spec.insertAdjacentHTML("beforeend", `<div class="np" style="left:${pct(a)};width:${pct(b-a)}"></div>`);
+    if (L.bird_band) spec.insertAdjacentHTML("beforeend", `<div class="bb" style="bottom:${fy(L.bird_band[0])};height:calc(${fy(L.bird_band[1])} - ${fy(L.bird_band[0])})"></div>`);
+  } else {
+    if (kind === "archive" && R.trim[0] > 0.05) {}
+    if (R.hp.hz) spec.insertAdjacentHTML("beforeend", `<div class="hl" style="bottom:${fy(R.hp.hz)}"><span>low-cut ${R.hp.hz} Hz</span></div>`);
+    if (R.lp.hz && R.lp.hz < r.fmax) spec.insertAdjacentHTML("beforeend", `<div class="hl" style="bottom:${fy(R.lp.hz)}"><span>high-cut ${(R.lp.hz/1000).toFixed(1)} kHz</span></div>`);
+    if (kind === "listen") for (const q of R.tones) if (q.f0 < r.fmax)
+      spec.insertAdjacentHTML("beforeend", `<div class="hl tone" style="bottom:${fy(q.f0)}"><span>−${q.depth_db.toFixed(0)} dB at ${(q.f0/1000).toFixed(2)} kHz</span></div>`);
+  }
+  const step = r.fmax <= 4000 ? 1000 : r.fmax <= 10000 ? 2000 : 4000;
+  for (let f = step; f < r.fmax; f += step)
+    spec.insertAdjacentHTML("beforeend", `<span class="fl" style="bottom:${fy(f)}">${f/1000} kHz</span>`);
+  spec.insertAdjacentHTML("beforeend", `<div class="ph"></div>`);
+}
+
+function build(r){
+  const card = document.createElement("section");
+  card.className = "card"; card.id = "r" + r.id;
+  const tags = issues(r).map(([c,t]) => `<span class="${c}">${t}</span>`).join("");
+  const key = "fb_" + r.file;
+  const saved = JSON.parse(store.get(key) || "{}");
+  card.innerHTML = `
+    <div class="ctop"><h2><span class="n">#${r.id}</span>${r.species}</h2>
+      <span class="meta">${r.when} · ${r.where} · ${fmt(r.dur)} → ${fmt(r.listen.trim[1] - r.listen.trim[0])}</span></div>
+    <div class="tags">${tags}</div>
+    <div class="tags"><b class="meta">Archive:</b> ${fixTags(r.archive, "arch")}</div>
+    <div class="tags"><b class="meta">Listen:</b> ${fixTags(r.listen, "fix")}</div>
+    <div class="pair">
+      ${KINDS.map(k => `<div class="row"><div class="lab" data-k="${k}"><b>${LABEL[k][0]}</b>${LABEL[k][1]}</div>
+        <div class="spec" data-k="${k}"><img loading="lazy" alt="${k} spectrogram" src="img/${r.id}_${k}.jpg"></div></div>`).join("")}
+      <div class="taxis"></div>
+    </div>
+    <div class="ctl">
+      <button data-a="play">▶ Play</button>
+      <span class="time">–</span>
+      <span class="meta" title="${r.file}">${r.file.length > 80 ? r.file.slice(0, 80) + "…" : r.file}</span>
+    </div>
+    <div class="fb"><div class="chips">${CHIPS.map(t => `<button data-chip="${t}" class="${(saved.tags||[]).includes(t) ? "on" : ""}">${t}</button>`).join("")}</div>
+      <textarea placeholder="Feedback on #${r.id} ${r.species} (times help: 'thump at 0:12 still there')"></textarea></div>
+    <details><summary>Processing notes and settings</summary><pre></pre></details>
+    ${KINDS.map(k => `<audio preload="none" data-k="${k}" src="audio/${r.id}_${k}.wav"></audio>`).join("")}`;
+  const audios = {}; card.querySelectorAll("audio").forEach(a => audios[a.dataset.k] = a);
+  const specs = card.querySelectorAll(".spec");
+  specs.forEach(sp => overlay(sp, r, sp.dataset.k));
+  $("pre", card).textContent = `Archive: ${r.archive.processing_note}\nListen:  ${r.listen.processing_note}\n\n` +
+    `Listen settings: low-cut ${r.listen.hp.hz} Hz (${r.listen.hp.why}); high-cut ${r.listen.lp.hz || "none"} (${r.listen.lp.why}); ` +
+    `noise profile ${r.listen.noise_profile.map(([a,b]) => a.toFixed(1)+"–"+b.toFixed(1)+" s").join(", ")}` +
+    (r.listen.nr_passes ? `; NR passes ${JSON.stringify(r.listen.nr_passes)}` : "") +
+    `\nAudacity steps: audacity/${r.id}.md · reports: reports/${r.id}_listen.json, reports/${r.id}_archive.json`;
+  const ax = $(".taxis", card);
+  const st = r.dur > 120 ? 20 : r.dur > 60 ? 10 : r.dur > 20 ? 5 : 2;
+  for (let s = 0; s <= r.dur; s += st) ax.insertAdjacentHTML("beforeend", `<span style="left:${100*s/r.dur}%">${fmt(s).replace(/\.0$/, "")}</span>`);
+  const ta = $("textarea", card);
+  ta.value = saved.note || "";
+  const c = { r, card, audios, specs, ta, tags: new Set(saved.tags || []) };
+  const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags]}));
+  ta.addEventListener("input", save);
+  card.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => {
+    const t = b.dataset.chip; c.tags.has(t) ? c.tags.delete(t) : c.tags.add(t); b.classList.toggle("on", c.tags.has(t)); save(); }));
+  cards.push(c);
+  specs.forEach(sp => sp.addEventListener("click", e => {
+    const rect = sp.getBoundingClientRect();
+    playAt(c, sp.dataset.k, r.dur * (e.clientX - rect.left) / rect.width);
+  }));
+  card.querySelectorAll(".lab").forEach(l => l.addEventListener("click", () => switchTo(c, l.dataset.k)));
+  $('[data-a="play"]', card).addEventListener("click", () => toggle(c));
+  for (const k of KINDS) {
+    const a = audios[k];
+    a.addEventListener("play", () => { cur = { c, k, a }; mark(); });
+    a.addEventListener("pause", mark);
+    a.addEventListener("ended", mark);
+  }
+  return card;
+}
+
+const off = (c, k) => k === "orig" ? 0 : c.r[k].trim[0];
+const len = (c, k) => k === "orig" ? c.r.dur : c.r[k].trim[1] - c.r[k].trim[0];
+function origTime(c, k, a){ return off(c, k) + a.currentTime; }
+function stopAll(except){ for (const c of cards) for (const a of Object.values(c.audios)) if (a !== except && !a.paused) a.pause(); }
+function playAt(c, k, tOrig){
+  const a = c.audios[k];
+  if (k !== "orig") lastProc = k;
+  let t = Math.min(Math.max(0, tOrig - off(c, k)), Math.max(0, len(c, k) - 0.05));
+  stopAll(a);
+  cur = { c, k, a };
+  const go = () => { a.currentTime = t; a.play(); };
+  if (a.readyState >= 1) go(); else { a.preload = "auto"; a.addEventListener("loadedmetadata", go, { once: true }); a.load(); }
+  mark();
+}
+function toggle(c){
+  if (cur && cur.c === c && !cur.a.paused) { cur.a.pause(); return; }
+  if (cur && cur.c === c) { cur.a.play(); return; }
+  playAt(c, "listen", c.r.listen.trim[0]);
+}
+function switchTo(c, k){
+  const t = cur && cur.c === c ? origTime(c, cur.k, cur.a) : c.r.listen.trim[0];
+  playAt(c, k, t);
+}
+function mark(){
+  for (const c of cards) {
+    const active = cur && cur.c === c;
+    c.card.classList.toggle("active", !!active);
+    const playing = active && !cur.a.paused;
+    $('[data-a="play"]', c.card).textContent = playing ? "❚❚ Pause" : "▶ Play";
+    c.card.querySelectorAll(".lab").forEach(l => l.classList.toggle("on", !!active && cur.k === l.dataset.k));
+    c.specs.forEach(sp => sp.querySelector(".ph").style.display = active ? "block" : "none");
+  }
+}
+function tick(){
+  if (cur) {
+    const { c, k, a } = cur;
+    const t = origTime(c, k, a);
+    const left = (100 * t / c.r.dur) + "%";
+    c.specs.forEach(sp => sp.querySelector(".ph").style.left = left);
+    $(".time", c.card).textContent = `${LABEL[k][0].toLowerCase()} · ${fmt(t)} / ${fmt(c.r.dur)}`;
+  }
+  requestAnimationFrame(tick);
+}
+
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA") return;
+  if (!cur) return;
+  if (e.code === "Space") { e.preventDefault(); cur.a.paused ? cur.a.play() : cur.a.pause(); }
+  else if (e.key === "1" || e.key === "2" || e.key === "3") switchTo(cur.c, KINDS[+e.key - 1]);
+  else if (e.key === "x" || e.key === "X") switchTo(cur.c, cur.k === "orig" ? lastProc : "orig");
+  else if (e.key === "ArrowRight") { e.preventDefault(); playAt(cur.c, cur.k, origTime(cur.c, cur.k, cur.a) + 2); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); playAt(cur.c, cur.k, origTime(cur.c, cur.k, cur.a) - 2); }
+});
+
+function collect(){
+  return { iteration: DATA.iteration, built: DATA.built, sent: new Date().toISOString(),
+    recs: cards.map(c => ({ id: c.r.id, file: c.r.file, species: c.r.species,
+      tags: [...c.tags], note: c.ta.value.trim() })) };
+}
+function toast(msg, ms=2800){ const t = $("#toast"); t.innerHTML = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", ms); }
+$("#copyall").addEventListener("click", async () => {
+  const fb = collect();
+  const lines = fb.recs.filter(r => r.note || r.tags.length).map(r => `#${r.id} ${r.species}: ${[r.tags.join(", "), r.note].filter(Boolean).join(" — ")}`);
+  const text = `Feedback on iteration ${DATA.iteration}:\n` + (lines.length ? lines.join("\n") : "(no notes)");
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
+  if (!ok) { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select();
+             try { ok = document.execCommand("copy"); } catch (e) {} t.remove(); }
+  toast(ok ? `Copied ${lines.length} note(s): paste them in the chat` : "Copy failed: select the notes by hand");
+});
+$("#send").addEventListener("click", async () => {
+  const fb = collect();
+  try {
+    const r = await fetch("feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fb) });
+    if (!r.ok) throw new Error(r.status);
+    toast("Sent: feedback.json saved for Claude. You can close this page.", 5000);
+  } catch (e) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(fb, null, 1)], { type: "application/json" }));
+    toast(`The local server is not running. <a style="color:var(--accent)" download="feedback.json" href="${url}">Download feedback.json</a> into the review folder, or use Copy feedback.`, 9000);
+  }
+});
+
+const list = $("#list");
+for (const r of DATA.recs) list.appendChild(build(r));
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

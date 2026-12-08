@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.DS_Store
+# outputs and audio never belong in the repo
+*.wav
+*.WAV
+*.flac
+*.mp3
+feedback*.json
+review*/
+out/
