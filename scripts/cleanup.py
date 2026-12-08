@@ -90,6 +90,7 @@ PROFILES = {
     "listen": dict(
         COMMON,
         declip=1, declip_frac=0.88, declip_iters=80,
+        declip_force=0,       # 1 = declip above declip_frac x peak even if no clipping is detected
         declick=1, handling_fix=1, notch=1, nr_db=6.0, nr_passes=1,
         nr_strong_db=9.0, nr_strong_below=15.0,   # bird less than 15 dB over the hiss: 9 dB if clean
         nr_std=1.5, nr_freq_smooth_hz=300, nr_time_smooth_ms=60,
@@ -187,8 +188,10 @@ def band_edge(P, f, sr):
     return None
 
 
-def detect_clipping(x, sr, frac):
-    """Over-full-scale (float) or flat-topped (hard clipped) samples."""
+def detect_clipping(x, sr, frac, force=False):
+    """Over-full-scale (float) or flat-topped (hard clipped) samples. A soft limiter's rounded tops
+    after the file was rescaled below 0 dBFS show neither: `force` (setting declip_force=1) then
+    treats every sample above frac x peak as clipped."""
     a = np.abs(x)
     peak = float(a.max()) if len(a) else 0.0
     n_over = int(np.sum(a > 1.0))
@@ -201,6 +204,8 @@ def detect_clipping(x, sr, frac):
         flat = [(s, e) for s, e in runs(top) if e - s >= 3]
         if sum(e - s for s, e in flat) >= 10 and len(flat) >= 3 and peak > 0.05:
             out.update(kind="flat tops (hard clipping)", thr=0.99 * peak)
+        elif force and peak > 0.05:
+            out.update(kind="rounded tops (set by hand)", thr=frac * peak)
     if out["thr"] is not None:
         out["n"] = int(np.sum(a > out["thr"]))
     return out
@@ -382,7 +387,8 @@ def analyze(x, sr, species=None, profile="listen", overrides=None):
     R["lead_silence_s"] = round(float(nz[0] / sr), 3) if len(nz) else 0.0
     R["tail_silence_s"] = round(float((len(mono) - 1 - nz[-1]) / sr), 3) if len(nz) else 0.0
 
-    clip = detect_clipping(x.mean(1) if x.ndim > 1 else x, sr, p.get("declip_frac", 0.88))
+    clip = detect_clipping(x.mean(1) if x.ndim > 1 else x, sr, p.get("declip_frac", 0.88),
+                           force=bool(p.get("declip_force")))
     R["clipping"] = {k: v for k, v in clip.items() if k != "thr"}
 
     nfft, hop = p["nfft"], p["hop"]
@@ -675,9 +681,12 @@ def clean(x, sr, R):
     for c in range(X.shape[1]):
         y = X[:, c].copy()
         kind = R["clipping"]["kind"]
-        if p.get("declip") and kind and (edge or kind.startswith("flat")):
-            # needs room above the content: phone voice path (edge) or hard flat tops
-            lim = edge or min(0.45 * sr, max(6000.0, (hi_b or 8000) * 1.3))
+        if p.get("declip") and kind and (edge or not kind.startswith("over")):
+            # needs room above the content: a chain edge (phone voice path), or else the bird band.
+            # An edge at >= 0.4 x sr is the converter's own anti-alias filter (a full-band file
+            # overloaded before the converter): it leaves no room, so the bird band sets the limit.
+            room = edge if edge and edge < 0.4 * sr else None
+            lim = room or min(0.45 * sr, max(6000.0, (hi_b or 8000) * 1.3))
             y, n = declip(y, sr, R["_"]["clip_thr"], lim, p["declip_iters"])
             if c == 0 and n:
                 done.append(f"declipped {n:,} samples (band-limited to {lim / 1000:.1f} kHz)")

@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Smoke tests on generated recordings (no real audio needed).
+
+Run from the repository root:
+  uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib --with pytest \
+      pytest -q tests
+or without pytest:
+  uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib \
+      python tests/test_smoke.py
+"""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+import soundfile as sf
+from scipy import signal
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(ROOT, "scripts")
+sys.path.insert(0, SCRIPTS)
+import cleanup  # noqa: E402
+
+SR = 44100
+
+
+def song(dur=12.0, seed=0):
+    """Clean 'bird': 0.3-s whistled notes sweeping 2.5-4.5 kHz, one every 1.2 s."""
+    t = np.arange(int(dur * SR)) / SR
+    y = np.zeros_like(t)
+    for s0 in np.arange(1.5, dur - 1.5, 1.2):
+        k = (t >= s0) & (t < s0 + 0.3)
+        tt = t[k] - s0
+        ph = 2 * np.pi * (2500 * tt + 0.5 * (2000 / 0.3) * tt ** 2)
+        y[k] += np.sin(ph) * np.sin(np.pi * tt / 0.3) ** 2
+    return y
+
+
+def field_recording(path, seed=0):
+    """Song + hiss + strong wind rumble + a handling thump at the start, 16-bit like a phone file."""
+    rng = np.random.default_rng(seed)
+    n = int(12.0 * SR)
+    y = 0.3 * song()
+    y += 0.005 * rng.standard_normal(n)
+    wind = signal.sosfilt(signal.butter(2, 120, "lowpass", fs=SR, output="sos"), rng.standard_normal(n))
+    y += 0.15 * wind / np.std(wind)
+    i, m = int(0.3 * SR), 4000                  # thump: a broadband burst with low-frequency weight
+    burst = signal.sosfilt(signal.butter(2, 400, "lowpass", fs=SR, output="sos"), rng.standard_normal(m))
+    y[i:i + m] += 0.9 * burst / np.abs(burst).max() * np.exp(-np.arange(m) / 1500)
+    sf.write(path, np.clip(y, -1, 1).astype(np.float32), SR, subtype="PCM_16")
+
+
+def overloaded_float(path, seed=1):
+    """A full-band float file overloaded *before* the converter: soft-limited tops above 0 dBFS,
+    then the converter's anti-alias filter at ~18 kHz (an 'edge' at >= 0.4 x sr)."""
+    rng = np.random.default_rng(seed)
+    clean = 1.6 * song()
+    knee, ceil = 0.9, 1.25
+    a = np.abs(clean)
+    lim = np.where(a > knee, np.sign(clean) * (knee + (ceil - knee) * np.tanh((a - knee) / (ceil - knee))), clean)
+    lim += 0.003 * rng.standard_normal(len(lim))
+    lp = signal.butter(10, 18000, "lowpass", fs=SR, output="sos")
+    y = signal.sosfiltfilt(lp, lim)
+    sf.write(path, y.astype(np.float32), SR, subtype="FLOAT")
+    return signal.sosfiltfilt(lp, clean)
+
+
+def md5(path):
+    return hashlib.md5(open(path, "rb").read()).hexdigest()
+
+
+def run_cli(*args):
+    cmd = [sys.executable, os.path.join(SCRIPTS, "cleanup.py"), *args]
+    out = subprocess.run(cmd, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_analyze_and_clean_cli():
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "test_wren.wav")
+        field_recording(src)
+        h0 = md5(src)
+        R = run_cli("analyze", src)
+        assert R["bird_band"] and 1500 < R["bird_band"][0] < 3000 and 4000 < R["bird_band"][1] < 7000, R["bird_band"]
+        assert 100 <= R["hp"]["hz"] <= R["bird_band"][0] / 1.5    # low-cut stays below the bird
+        for prof in ("archive", "listen"):
+            out = os.path.join(d, f"out_{prof}.wav")
+            rep = os.path.join(d, f"out_{prof}.json")
+            R = run_cli("clean", src, out, "--profile", prof, "--report", rep)
+            y, sr = sf.read(out)
+            assert sr == SR and sf.info(out).subtype == "PCM_16"
+            assert np.isfinite(y).all() and np.abs(y).max() <= 1.0
+            assert R["processing_note"].startswith("Processing:")
+            assert json.load(open(rep))["profile"] == prof
+            if prof == "archive":
+                assert abs(20 * np.log10(np.abs(y).max()) - -3.0) < 1.0     # bird's peak at -3 dBFS
+                assert not any(w in R["processing_note"] for w in ("declip", "click", "band-cut", "high-cut"))
+        assert md5(src) == h0, "the original was modified"
+        r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "cleanup.py"), "clean", src, src],
+                           capture_output=True, text=True)
+        assert r.returncode != 0 and md5(src) == h0
+
+
+def test_declip_converter_edge():
+    """Declipping must use the bird band, not the converter's ~0.45 x sr edge."""
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "overloaded.wav")
+        truth = overloaded_float(src)
+        x, sr = sf.read(src, dtype="float64")
+        R = cleanup.analyze(x, sr, "overloaded", "listen")
+        assert R["clipping"]["kind"] == "over full scale"
+        assert R["band_edge"] and R["band_edge"] >= 0.4 * sr, R["band_edge"]
+        thr = R["_"]["clip_thr"]
+        u = np.abs(x) > thr
+        # what the old rule did (limit = the converter's edge) against the new one (bird band)
+        y_old, _ = cleanup.declip(x - x.mean(), sr, thr, R["band_edge"], 80)
+        y, Rc = cleanup.clean(x, sr, R)
+        note = next(s for s in Rc["done"] if s.startswith("declipped"))
+        lim_khz = float(note.split("band-limited to ")[1].split(" kHz")[0])
+        assert lim_khz < 0.4 * sr / 1000, note
+        y_new, _ = cleanup.declip(x - x.mean(), sr, thr, lim_khz * 1000, 80)
+        err = lambda z: float(np.sqrt(np.mean((z[u] - truth[u]) ** 2)))
+        e_clip, e_old, e_new = err(x), err(y_old), err(y_new)
+        assert e_new < 0.6 * e_clip, (e_clip, e_old, e_new)
+        assert e_new < 0.8 * e_old, (e_clip, e_old, e_new)
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("ok", name)
