@@ -93,7 +93,7 @@ band-stop**: one narrow band (a steady cricket or engine tone). Write "low-cut (
 | low-cut too high | `"hp": <lower Hz>` for both versions; check the bird's lowest note on the spectrogram |
 | rumble / wind still there | `"hp": <higher Hz>` (above 500 Hz is fine for high-voiced birds), never above the bird's lowest note / 1.5 |
 | high-cut too low | `"listen.lp": <higher Hz>` or 0 |
-| hiss or insects above the bird | `"listen.lp": <Hz just above the bird>` |
+| hiss or insects above the bird | `"listen.nr_db": 9` or a band-cut; `"listen.lp"` not below 8000 (lower dulls the song) |
 | tone cut hurts the bird | `"listen.notch": 0` |
 | handling still audible / trim wrong | `"trim_s": [start, end]` in seconds; or `"listen.handling_db": 14` |
 | clicks left / bird notes damaged as clicks | `"listen.click_k": 9` / `"listen.declick": 0` |

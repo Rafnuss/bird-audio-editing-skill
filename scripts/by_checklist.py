@@ -3,7 +3,7 @@
 
 Usage:
   python3 by_checklist.py CHECKLISTS.csv SRC_DIR OUT_DIR [--observations OBS.csv] [--before-min 15]
-                          [--subdir NAME] [--move] [--label TEXT]
+                          [--subdir NAME] [--move] [--label TEXT] [--replace]
 
 CHECKLISTS.csv: one row per checklist with subId, isoObsDate ("YYYY-MM-DD HH:MM"), locName,
 latitude, longitude (the "checklists" export of eBird's "can you tan" / profile tools).
@@ -18,7 +18,8 @@ checklist started, the distance to the checklist location when the file name has
 species on that checklist (a hint only). Files are copied (SRC_DIR is not changed) unless --move.
 --subdir puts them in OUT_DIR/<checklist>/NAME/ (for a second set, e.g. the unprocessed files);
 --label fills the index's "version" column (default: SRC_DIR's folder name). A second run adds its
-rows to an existing index.csv.
+rows to an existing index.csv; --replace overwrites files of the same name and that label's rows
+(for a re-run of the processing).
 """
 import csv
 import math
@@ -41,7 +42,8 @@ def safe(s):
 def main(argv):
     opts = {"--observations": None, "--before-min": "15", "--subdir": "", "--label": None}
     move = "--move" in argv
-    argv = [a for a in argv if a != "--move"]
+    replace = "--replace" in argv
+    argv = [a for a in argv if a not in ("--move", "--replace")]
     pos = []
     it = iter(argv)
     for a in it:
@@ -84,7 +86,7 @@ def main(argv):
                             if {w for w in re.sub(r"[^a-z ]", " ", s.lower()).split() if len(w) > 3} & words)
         dst = os.path.join(out, folder, opts["--subdir"])
         os.makedirs(dst, exist_ok=True)
-        if os.path.exists(os.path.join(dst, f)):
+        if os.path.exists(os.path.join(dst, f)) and not replace:
             sys.exit(f"exists, not overwritten: {os.path.join(dst, f)}")
         (shutil.move if move else shutil.copy2)(os.path.join(src, f), os.path.join(dst, f))
         rows.append(dict(version=label, file=f, recorded=f"{t:%Y-%m-%d %H:%M}" if t else "", checklist=c["subId"] if c else "",
@@ -96,6 +98,8 @@ def main(argv):
     old = list(csv.DictReader(open(idx, encoding="utf-8"))) if os.path.exists(idx) else []
     for r in old:
         r.setdefault("version", "")
+    if replace:
+        old = [r for r in old if r["version"] != label]
     rows = sorted(old + rows, key=lambda r: (r["recorded"], r["version"], r["file"]))
     with open(idx, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[-1]), extrasaction="ignore")

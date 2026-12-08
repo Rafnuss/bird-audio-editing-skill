@@ -98,7 +98,7 @@ PROFILES = {
         hp_min=100.0, hp_max=500.0, hp_default=250.0, hp_order=2,  # 2 -> 24 dB/octave
         hp_margin=1.5,        # cut-off at least this factor below the bird's lowest frequency
         lp="auto",            # "auto", a number in Hz, or 0 for none
-        lp_margin=1.25, lp_min=3000.0,
+        lp_margin=1.25, lp_min=8000.0, lp_edge_min=7000.0,   # never lower: a high-cut near the song dulls its harmonics
         handling_hp_max=1000.0,
         target_db=-3.0, target="q99.95", limiter=1,
     ),
@@ -481,6 +481,9 @@ def analyze(x, sr, species=None, profile="listen", overrides=None):
     lp = p["lp"]
     lwhy = "set by hand"
     if lp == "auto":
+        # a codec edge (7.4 kHz call mode, ~16 kHz MP3) may set the cut; a lower "edge" is a noise
+        # gate or a quiet file with nothing above the bird, and must not pull the cut below lp_min
+        edge = edge if edge and edge >= p["lp_edge_min"] else None
         lim = edge or sr / 2
         if hi is not None:
             cand = max(p["lp_min"], hi * p["lp_margin"], hi + 500)

@@ -104,7 +104,11 @@ Shown as green bars on the review page.
 
 **High-cut (low-pass), listen only**: `max(lp_min, highest band frequency × 1.25, + 500 Hz)` if
 that is below 85 % of the edge or Nyquist; else the band edge for band-limited files; else
-none. `lp_min` 3 kHz. Archives never get a high-cut (Macaulay rates "everything above 2 kHz
+none. `lp_min` 8 kHz: the user heard a 4 kHz high-cut on a trogon singing at 1.1–2 kHz as
+distorted (it removes the harmonics that give the timbre, and a steep 48 dB/oct cut rings), so
+never lower, even by hand, unless the user asks. Band-limited files (call-mode, 7.4 kHz) keep their edge; an
+"edge" below `lp_edge_min` (7 kHz; call-mode edges measured 7.0–7.8 kHz) is a noise gate over a quiet file, not a codec limit, and is
+ignored for the high-cut (it put 1.7–5.2 kHz cuts on six gated files). Archives never get a high-cut (Macaulay rates "everything above 2 kHz
 removed" one star).
 
 **Handling repair, listen only**: inside the kept part, a local low-cut at
@@ -179,11 +183,11 @@ text to paste into eBird media notes or xeno-canto Remarks).
   recordings; they gave themselves away by having *nothing* above 7.5 kHz (the 1–3 kHz band
   52–70 dB above 15–18 kHz), where a phone's own microphone always keeps a noise floor (6–36 dB).
 - Broad insect choruses that pulse count as events, so the high-cut stays above them. Use
-  `listen.lp` (for example 3500 for a poorwill under a 4–7 kHz chorus).
+  a band-cut or stronger noise reduction rather than a high-cut below 8 kHz.
 - Knocks, taps and rustle that light up every frequency count as events too, and keep the
   high-cut far above the song (trogon: song 1.1–2 kHz, band read up to 11 kHz, so 3–12 kHz hiss
   stayed). Excluding broadband frames or using a median event spectrum broke other files
-  (swallow notes are broadband; several bands vanished), so set `listen.lp` by hand.
+  (swallow notes are broadband; several bands vanished). The 8 kHz floor limits the harm.
 - Very quiet files (peak below −30 dBFS) hit the 40 dB gain cap.
 - The click detector can flag woodpecker taps or bill snaps on a quiet background; check the
   white marks on the review page and set `listen.declick=0` if needed.
