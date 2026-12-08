@@ -15,7 +15,7 @@ A recording goes to the latest checklist of the same day that started at or befo
 up to --before-min minutes before a checklist started goes to that checklist. The rest go to
 "_no checklist". OUT_DIR/index.csv lists every file with its checklist, the minutes since the
 checklist started, the distance to the checklist location when the file name has coordinates
-("(20,414, -87,361)"), and, with --observations, whether a word of the file name matches a
+(Merlin style with decimal commas, "(46,948, -7,447)"), and, with --observations, whether a word of the file name matches a
 species on that checklist (a hint only). Files are copied (SRC_DIR is not changed) unless --move.
 --subdir puts them in OUT_DIR/<checklist>/NAME/ (for a second set, e.g. the unprocessed files);
 --label fills the index's "version" column (default: SRC_DIR's folder name). A second run adds its
@@ -76,9 +76,9 @@ def main(argv):
         else:
             folder = "_no checklist"
         dist, hit = "", ""
-        xy = re.search(r"\((\d+),(\d+), -(\d+),(\d+)\)", f)
+        xy = re.search(r"\((-?\d+),(\d+), (-?\d+),(\d+)\)", f)       # any hemisphere
         if c and xy:
-            lat, lon = float(f"{xy[1]}.{xy[2]}"), -float(f"{xy[3]}.{xy[4]}")
+            lat, lon = float(f"{xy[1]}.{xy[2]}"), float(f"{xy[3]}.{xy[4]}")
             dist = round(111 * math.hypot(lat - float(c["latitude"]),
                                           (lon - float(c["longitude"])) * math.cos(math.radians(lat))), 1)
         if c and sp:

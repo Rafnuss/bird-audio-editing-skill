@@ -151,6 +151,29 @@ def test_recover_crops():
         assert np.max(np.abs(y - g * x[a:b])) < 1e-3
 
 
+def test_by_checklist():
+    """Files go to the latest checklist that started before them; distances work in any hemisphere."""
+    with tempfile.TemporaryDirectory() as d:
+        src, out = os.path.join(d, "src"), os.path.join(d, "out")
+        os.makedirs(src)
+        for name in ("2026-03-01 0712 Mar 1 • (46,948, 7,447) wren.wav", "2026-03-01 0930 blackbird.wav",
+                     "2026-03-02 0600 nothing.wav"):
+            open(os.path.join(src, name), "wb").write(b"RIFF")
+        ck = os.path.join(d, "checklists.csv")
+        with open(ck, "w") as fh:
+            fh.write("subId,isoObsDate,locName,latitude,longitude\n"
+                     "S1,2026-03-01 07:00,A,46.95,7.45\nS2,2026-03-01 09:00,B,46.0,7.0\n")
+        r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "by_checklist.py"), ck, src, out],
+                           capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        rows = {row["file"]: row for row in __import__("csv").DictReader(open(os.path.join(out, "index.csv")))}
+        assert rows["2026-03-01 0712 Mar 1 • (46,948, 7,447) wren.wav"]["checklist"] == "S1"
+        assert float(rows["2026-03-01 0712 Mar 1 • (46,948, 7,447) wren.wav"]["km_from_checklist"]) < 1
+        assert rows["2026-03-01 0930 blackbird.wav"]["checklist"] == "S2"
+        assert rows["2026-03-02 0600 nothing.wav"]["checklist"] == ""
+        assert os.listdir(src)                                    # copied, not moved
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
