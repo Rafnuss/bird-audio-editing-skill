@@ -26,8 +26,8 @@ or live control through mod-script-pipe).
 ## Install
 
 ```bash
-git clone https://github.com/rafnuss/bird-audio-editing.git ~/Documents/GitHub/bird-audio-editing
-ln -sfn ~/Documents/GitHub/bird-audio-editing ~/.claude/skills/bird-audio-editing
+git clone https://github.com/rafnuss/bird-audio-editing-skill.git ~/Documents/GitHub/bird-audio-editing-skill
+ln -sfn ~/Documents/GitHub/bird-audio-editing-skill ~/.claude/skills/bird-audio-editing
 ```
 
 Requirements: [uv](https://docs.astral.sh/uv/) (the scripts run with
