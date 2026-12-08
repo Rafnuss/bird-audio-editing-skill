@@ -114,7 +114,7 @@ $PY $S/scripts/cleanup.py clean IN.wav OUT.wav --profile listen --set nr_db=5 --
 ## Sorting by eBird checklist
 
 `python3 $S/scripts/by_checklist.py CHECKLISTS.csv OUTDIR/processed/listen DEST --observations OBS.csv`
-copies each file into one folder per checklist (`<start> <location> (S…)`), matched by date and
+copies each file into one folder per checklist, named by its ID (`S…`), matched by date and
 time: the latest checklist of the day that started at or before the recording, or one starting up
 to 15 minutes after it (`--before-min`). Unmatched files go to `_no checklist`. `DEST/index.csv`
 gives minutes since the checklist started, km from its location (when the name has coordinates)

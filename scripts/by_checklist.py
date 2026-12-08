@@ -71,7 +71,7 @@ def main(argv):
         cand = [c for c in day if c["t"] <= t + before]
         c = max(cand, key=lambda c: c["t"]) if cand else None
         if c:
-            folder = safe(f"{c['t']:%Y-%m-%d %H%M} {c['locName'][:60]} ({c['subId']})")
+            folder = c["subId"]
         else:
             folder = "_no checklist"
         dist, hit = "", ""
