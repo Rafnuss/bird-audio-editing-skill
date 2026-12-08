@@ -11,7 +11,7 @@ Usage:
       # (+ feedback-<timestamp>.json) and exits 0. Standard library only.
 
 OUTDIR gets (the input files are only read):
-  index.html                    the review page (open through `serve`, or directly as a file)
+  index.html                    the review page (open through `serve`: playback needs http)
   processed/archive/<name>.wav  eBird/Macaulay version (same sample format as the original)
   processed/listen/<name>.wav   light restoration (same sample format as the original)
   reports/<id>.json             detection results and every setting used

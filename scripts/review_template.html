@@ -34,6 +34,16 @@ main{max-width:1500px;margin:0 auto;padding:16px 20px 120px}
 .lab{font-size:12px;color:var(--muted);line-height:1.25;cursor:pointer}
 .lab b{display:block;color:var(--text);font-size:13px;font-weight:600}
 .lab.on b{color:var(--accent)}
+.lab .k{display:inline-block;margin-left:5px;font-size:10.5px;color:var(--muted);border:1px solid #3a414b;border-radius:3px;padding:0 4px;font-weight:500}
+.row.sel .lab{border-left:3px solid var(--accent);padding-left:6px}
+.row.sel .spec{outline:2px solid var(--accent);outline-offset:1px}
+.row.dim .spec{opacity:.45}
+.row.dim .spec:hover{opacity:.8}
+.seg{display:inline-flex;border:1px solid #3b424c;border-radius:7px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-right:1px solid #3b424c;padding:5px 14px}
+.seg button:last-child{border-right:0}
+.seg button:focus{outline:none}
+.seg button.on{background:var(--accent);color:#06121c;font-weight:600}
 .spec{position:relative;cursor:crosshair;border-radius:5px;overflow:hidden;background:#3a3d42;user-select:none}
 .spec img{display:block;width:100%;height:auto;aspect-ratio:1600/260}
 .ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 4px #000;pointer-events:none;display:none}
@@ -107,10 +117,10 @@ const CHIPS = ["good", "prefer archive", "too much noise reduction", "watery / a
 $("#title").textContent = DATA.title;
 document.title = DATA.title;
 $("#subt").textContent = `Iteration ${DATA.iteration} · ${DATA.recs.length} recordings · built ${DATA.built}`;
-$("#intro").innerHTML = `<b>How to use:</b> click a spectrogram to play from that point.
-  <kbd>1</kbd> original · <kbd>2</kbd> archive · <kbd>3</kbd> listen switch at the same moment
-  (or click the row label); <kbd>X</kbd> toggles original ↔ last processed; <kbd>Space</kbd> play/pause;
-  <kbd>←</kbd>/<kbd>→</kbd> skip 2&nbsp;s.<br>
+$("#intro").innerHTML = `<b>How to use:</b> <b>Original / Archive / Listen</b> buttons (or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, or a row's
+  label) switch version at the same moment, while playing or paused; the version you hear is outlined, the others dimmed.
+  Click a spectrogram to play that version from that point. <kbd>X</kbd> original ↔ last processed;
+  <kbd>Space</kbd> play/pause; <kbd>←</kbd>/<kbd>→</kbd> 2&nbsp;s.<br>
   <b>Original</b> = the raw file. All three rows are played and drawn at the <i>same loudness</i>, so you hear only what the
   cleaning changed, not the volume change. When the archive version only changed the level (and maybe trimmed the ends),
   its row looks and sounds the same as the original: that is expected, and the row says so.<br>
@@ -120,7 +130,6 @@ $("#intro").innerHTML = `<b>How to use:</b> click a spectrogram to play from tha
   <b>Listen</b> = light restoration (declip, clicks, adaptive low- and high-cut, tone cuts, 6&nbsp;dB noise reduction) for
   listening, talks, or a declared xeno-canto upload. Tick chips or write notes, then <b>Send feedback</b> (or Copy feedback and paste it in the chat).`;
 
-let cur = null;   // {c, k, a}
 let lastProc = "listen";
 const cards = [];
 
@@ -183,20 +192,19 @@ function build(r){
     <div class="tags"><b class="meta">Archive vs original:</b> ${fixTags(r.archive, "arch")}${r.archive.nr_skipped ? `<span>${r.archive.nr_skipped}</span>` : ""}</div>
     <div class="tags"><b class="meta">Listen vs original:</b> ${fixTags(r.listen, "fix")}</div>
     <div class="pair">
-      ${KINDS.map(k => `<div class="row"><div class="lab" data-k="${k}"><b>${LABEL[k][0]}</b>${LABEL[k][1]}</div>
+      ${KINDS.map(k => `<div class="row"><div class="lab" data-k="${k}"><b>${LABEL[k][0]}<span class="k">${KINDS.indexOf(k) + 1}</span></b>${LABEL[k][1]}</div>
         <div class="spec" data-k="${k}"><img loading="lazy" alt="${k} spectrogram" src="img/${r.id}_${k}.jpg"></div></div>`).join("")}
       <div class="taxis"></div>
     </div>
     <div class="ctl">
       <button data-a="play">▶ Play</button>
+      <span class="seg">${KINDS.map(k => `<button data-v="${k}">${LABEL[k][0]}</button>`).join("")}</span>
       <span class="time">–</span>
       <span class="meta" title="${r.file}">${r.file.length > 80 ? r.file.slice(0, 80) + "…" : r.file}</span>
     </div>
     <div class="fb"><div class="chips">${CHIPS.map(t => `<button data-chip="${t}" class="${(saved.tags||[]).includes(t) ? "on" : ""}">${t}</button>`).join("")}</div>
       <textarea placeholder="Feedback on #${r.id} ${r.species} (times help: 'thump at 0:12 still there')"></textarea></div>
-    <details><summary>Processing notes and settings</summary><pre></pre></details>
-    ${KINDS.map(k => `<audio preload="none" data-k="${k}" src="audio/${r.id}_${k}.wav"></audio>`).join("")}`;
-  const audios = {}; card.querySelectorAll("audio").forEach(a => audios[a.dataset.k] = a);
+    <details><summary>Processing notes and settings</summary><pre></pre></details>`;
   const specs = card.querySelectorAll(".spec");
   specs.forEach(sp => overlay(sp, r, sp.dataset.k));
   $("pre", card).textContent = `Archive: ${r.archive.processing_note}\nListen:  ${r.listen.processing_note}\n\n` +
@@ -209,7 +217,7 @@ function build(r){
   for (let s = 0; s <= r.dur; s += st) ax.insertAdjacentHTML("beforeend", `<span style="left:${100*s/r.dur}%">${fmt(s).replace(/\.0$/, "")}</span>`);
   const ta = $("textarea", card);
   ta.value = saved.note || "";
-  const c = { r, card, audios, specs, ta, tags: new Set(saved.tags || []) };
+  const c = { r, card, buf: {}, loading: null, specs, ta, tags: new Set(saved.tags || []) };
   const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags]}));
   ta.addEventListener("input", save);
   card.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => {
@@ -217,71 +225,116 @@ function build(r){
   cards.push(c);
   specs.forEach(sp => sp.addEventListener("click", e => {
     const rect = sp.getBoundingClientRect();
-    playAt(c, sp.dataset.k, r.dur * (e.clientX - rect.left) / rect.width);
+    play(c, sp.dataset.k, r.dur * (e.clientX - rect.left) / rect.width);
   }));
   card.querySelectorAll(".lab").forEach(l => l.addEventListener("click", () => switchTo(c, l.dataset.k)));
+  card.querySelectorAll("[data-v]").forEach(b => b.addEventListener("click", () => switchTo(c, b.dataset.v)));
   $('[data-a="play"]', card).addEventListener("click", () => toggle(c));
-  for (const k of KINDS) {
-    const a = audios[k];
-    a.addEventListener("play", () => { cur = { c, k, a }; mark(); });
-    a.addEventListener("pause", mark);
-    a.addEventListener("ended", mark);
-  }
   return card;
 }
 
 const off = (c, k) => k === "orig" ? 0 : c.r[k].trim[0];
-const len = (c, k) => k === "orig" ? c.r.dur : c.r[k].trim[1] - c.r[k].trim[0];
-function origTime(c, k, a){ return off(c, k) + a.currentTime; }
-function stopAll(except){ for (const c of cards) for (const a of Object.values(c.audios)) if (a !== except && !a.paused) a.pause(); }
-function playAt(c, k, tOrig){
-  const a = c.audios[k];
+// Playback through Web Audio: the three versions of a card are decoded once, so switching jumps to
+// exactly the same moment (20 ms crossfade) whatever the server supports.
+let ctx = null;
+const P = { c: null, k: null, src: null, g: null, t0: 0, o: 0, base: 0, playing: false, pos: 0 };
+function ac(){
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === "suspended") ctx.resume();
+  return ctx;
+}
+function load(c){
+  if (!c.loading) c.loading = Promise.all(KINDS.map(async k => {
+    const res = await fetch(`audio/${c.r.id}_${k}.wav`);
+    if (!res.ok) throw new Error(res.status);
+    c.buf[k] = await ac().decodeAudioData(await res.arrayBuffer());
+  })).catch(e => { c.loading = null; throw e; });
+  return c.loading;
+}
+function now(){            // position on the original's time axis
+  if (!P.c) return 0;
+  if (!P.playing || !P.src) return P.pos;
+  return Math.min(P.c.r.dur, P.base + P.o + (ctx.currentTime - P.t0));
+}
+function stopSrc(fade){
+  if (P.src) {
+    const s = P.src, g = P.g, t = ctx.currentTime;
+    g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + fade);
+    s.stop(t + fade + 0.005);
+  }
+  P.src = null; P.g = null;
+}
+async function play(c, k, tOrig, keepState = false){
+  const wasPlaying = P.playing && P.c === c;
+  ac();
+  if (P.c && P.c !== c) { P.pos = now(); stopSrc(0.01); P.playing = false; }
+  P.c = c; P.k = k; P.pos = tOrig;
   if (k !== "orig") lastProc = k;
-  let t = Math.min(Math.max(0, tOrig - off(c, k)), Math.max(0, len(c, k) - 0.05));
-  stopAll(a);
-  cur = { c, k, a };
-  const go = () => { a.currentTime = t; a.play(); };
-  if (a.readyState >= 1) go(); else { a.preload = "auto"; a.addEventListener("loadedmetadata", go, { once: true }); a.load(); }
+  mark();
+  try { await load(c); }
+  catch (e) { toast("Audio could not load: open the page through <code>review.py serve</code>"); return; }
+  if (P.c !== c || P.k !== k) return;               // another click came in while loading
+  const b = c.buf[k];
+  const o = Math.min(Math.max(0, tOrig - off(c, k)), Math.max(0, b.duration - 0.05));
+  stopSrc(0.02);
+  if (keepState && !wasPlaying) { P.playing = false; P.pos = off(c, k) + o; mark(); return; }
+  const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime;
+  s.buffer = b;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.02);
+  s.connect(g).connect(ctx.destination);
+  s.start(t, o);
+  s.onended = () => { if (P.src === s) { P.src = null; P.playing = false; P.pos = c.r.dur; mark(); } };
+  Object.assign(P, { src: s, g, t0: t, o, base: off(c, k), playing: true });
   mark();
 }
+function pause(){ if (!P.playing) return; P.pos = now(); stopSrc(0.02); P.playing = false; mark(); }
+function resume(){
+  if (!P.c) return;
+  const end = P.c.r.dur - 0.05;
+  play(P.c, P.k, P.pos >= end ? off(P.c, P.k) : P.pos);
+}
 function toggle(c){
-  if (cur && cur.c === c && !cur.a.paused) { cur.a.pause(); return; }
-  if (cur && cur.c === c) { cur.a.play(); return; }
-  playAt(c, "listen", c.r.listen.trim[0]);
+  if (P.c === c && P.playing) pause();
+  else if (P.c === c) resume();
+  else play(c, "listen", c.r.listen.trim[0]);
 }
 function switchTo(c, k){
-  const t = cur && cur.c === c ? origTime(c, cur.k, cur.a) : c.r.listen.trim[0];
-  playAt(c, k, t);
+  if (P.c === c) play(c, k, now(), true);           // same moment, same play/pause state
+  else play(c, k, c.r.listen.trim[0]);
 }
 function mark(){
   for (const c of cards) {
-    const active = cur && cur.c === c;
-    c.card.classList.toggle("active", !!active);
-    const playing = active && !cur.a.paused;
-    $('[data-a="play"]', c.card).textContent = playing ? "❚❚ Pause" : "▶ Play";
-    c.card.querySelectorAll(".lab").forEach(l => l.classList.toggle("on", !!active && cur.k === l.dataset.k));
+    const active = P.c === c;
+    c.card.classList.toggle("active", active);
+    $('[data-a="play"]', c.card).textContent = active && P.playing ? "❚❚ Pause" : "▶ Play";
+    c.card.querySelectorAll(".lab").forEach(l => l.classList.toggle("on", active && P.k === l.dataset.k));
+    c.card.querySelectorAll("[data-v]").forEach(b => b.classList.toggle("on", active && P.k === b.dataset.v));
+    c.card.querySelectorAll(".row").forEach(row => {
+      const k = $(".lab", row).dataset.k;
+      row.classList.toggle("sel", active && P.k === k);
+      row.classList.toggle("dim", active && P.k !== k);
+    });
     c.specs.forEach(sp => sp.querySelector(".ph").style.display = active ? "block" : "none");
   }
 }
 function tick(){
-  if (cur) {
-    const { c, k, a } = cur;
-    const t = origTime(c, k, a);
+  if (P.c) {
+    const c = P.c, t = now();
     const left = (100 * t / c.r.dur) + "%";
     c.specs.forEach(sp => sp.querySelector(".ph").style.left = left);
-    $(".time", c.card).textContent = `${LABEL[k][0].toLowerCase()} · ${fmt(t)} / ${fmt(c.r.dur)}`;
+    $(".time", c.card).textContent = `${LABEL[P.k][0].toLowerCase()} · ${fmt(t)} / ${fmt(c.r.dur)}${P.playing ? "" : " (paused)"}`;
   }
   requestAnimationFrame(tick);
 }
 
 document.addEventListener("keydown", e => {
   if (e.target.tagName === "TEXTAREA") return;
-  if (!cur) return;
-  if (e.code === "Space") { e.preventDefault(); cur.a.paused ? cur.a.play() : cur.a.pause(); }
-  else if (e.key === "1" || e.key === "2" || e.key === "3") switchTo(cur.c, KINDS[+e.key - 1]);
-  else if (e.key === "x" || e.key === "X") switchTo(cur.c, cur.k === "orig" ? lastProc : "orig");
-  else if (e.key === "ArrowRight") { e.preventDefault(); playAt(cur.c, cur.k, origTime(cur.c, cur.k, cur.a) + 2); }
-  else if (e.key === "ArrowLeft") { e.preventDefault(); playAt(cur.c, cur.k, origTime(cur.c, cur.k, cur.a) - 2); }
+  if (!P.c) return;
+  if (e.code === "Space") { e.preventDefault(); P.playing ? pause() : resume(); }
+  else if (e.key === "1" || e.key === "2" || e.key === "3") switchTo(P.c, KINDS[+e.key - 1]);
+  else if (e.key === "x" || e.key === "X") switchTo(P.c, P.k === "orig" ? lastProc : "orig");
+  else if (e.key === "ArrowRight") { e.preventDefault(); play(P.c, P.k, now() + 2, true); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); play(P.c, P.k, Math.max(0, now() - 2), true); }
 });
 
 function collect(){
