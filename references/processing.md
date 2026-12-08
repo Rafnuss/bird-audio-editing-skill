@@ -169,6 +169,10 @@ text to paste into eBird media notes or xeno-canto Remarks).
 - In loud wind, or on overloaded files, the bird band's low end can read about 86 Hz (wind or
   distortion passes as an event), so the low-cut falls back to 100 Hz: safe, but not adaptive.
   Set `hp` by hand if rumble remains.
+- The 28 phone recordings had been cropped and exported by hand before tuning. Measured: no
+  low-cut (20–60 Hz rumble 5–30 dB above the 1–3 kHz floor), no high-cut, no noise-reduction
+  gaps, no fades, only 4 of 30 peaking at 0 dBFS; one file (Maya antthrush) had a low-cut. So
+  they were near-raw, and the skill's low-cut, noise reduction and level all still apply to such exports.
 - Defaults were tuned on 28 phone recordings (built-in microphone, 16-bit, Mexico 2026); files
   from an external microphone through an adapter behaved differently (call-mode band limit,
   overload, hiss) and were left out of the calibration. Two of them had been filed with the phone
