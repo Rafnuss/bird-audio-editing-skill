@@ -111,6 +111,17 @@ $PY $S/scripts/cleanup.py clean IN.wav OUT.wav --profile listen --set nr_db=5 --
 `--profile archive` for the upload version. `--set` takes any setting
 (`--set 'trim_s=[2.5,41]'`).
 
+## Sorting by eBird checklist
+
+`python3 $S/scripts/by_checklist.py CHECKLISTS.csv OUTDIR/processed/listen DEST --observations OBS.csv`
+copies each file into one folder per checklist (`<start> <location> (S…)`), matched by date and
+time: the latest checklist of the day that started at or before the recording, or one starting up
+to 15 minutes after it (`--before-min`). Unmatched files go to `_no checklist`. `DEST/index.csv`
+gives minutes since the checklist started, km from its location (when the name has coordinates)
+and species-name hits: check rows with a large distance or no hit, since a later checklist at
+the right place can be the better home. The user wants the **listen** versions sorted this way;
+use `processed/archive` instead when preparing uploads.
+
 ## Audacity
 The user may want to do it, or finish it, in Audacity (3.7):
 - **Recipe**: every build writes `OUT/audacity/<id>.md`, the same processing as Audacity menu
