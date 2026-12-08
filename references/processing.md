@@ -18,7 +18,7 @@ People often say "low-pass" when they mean the 100–500 Hz rumble filter. That 
 (high-pass)" and "high-cut (low-pass)" in reports, so nobody has to guess.
 
 Audacity's "Rolloff" is dB per octave. The scripts filter forward and backward (zero phase), so
-order 1 = 12 dB/octave (the archive's gentle low-cut), order 2 = 24 dB/octave (listen low-cut),
+order 1 = 12 dB/octave, order 2 = 24 dB/octave (the low-cut in both versions, `hp_order`),
 order 4 = 48 dB/octave (high-cut). The level at the cut-off frequency is −6 dB.
 
 ## Order of operations
