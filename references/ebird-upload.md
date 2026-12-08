@@ -39,7 +39,7 @@ Fields documented by eBird (support article 48001064365, "tagging media"):
 - **Equipment** (audio): recorder, microphone, accessory that affects the sound (e.g. parabola).
   Enter once and use "Apply equipment to all recordings on this checklist". Windscreens, apps and
   mounts are not listed.
-- **Comments**: the media note. Use the `processing_note` from `notes.csv` (archive), preceded by
+- **Comments**: the media note. Use the `processing_note` from `notes.csv` for the version uploaded, preceded by
   any note on the recording chain.
 
 ## Workflow
