@@ -248,7 +248,7 @@ function build(r){
   // a decision holds for the processing it was made on: a rebuild that changes it asks again
   const made = r.archive.processing_note + r.listen.processing_note;
   const E = r.ebird || {day: []}, sp = $(".sp", card), ck = $(".ck", card), ver = $(".ver", card);
-  sp.value = saved.species ?? E.species ?? "";
+  sp.value = saved.species || E.species || "";
   if (ck) ck.value = saved.checklist ?? E.checklist;
   ver.value = saved.version || "archive";
   c.decision = saved.made === made ? saved.decision || "" : "";
@@ -257,7 +257,7 @@ function build(r){
   const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags], made, ...c.choice()}));
   const show = () => {
     const d = E.day.find(d => ck && d.id === ck.value), info = [];
-    $("datalist", card).innerHTML = (d ? d.species : []).map(s => `<option value="${esc(s)}">`).join("");
+    $("datalist", card).innerHTML = [...(d ? d.species : []), "bird sp."].map(s => `<option value="${esc(s)}">`).join("");
     if (d) info.push(`<a href="https://ebird.org/checklist/${d.id}" target="_blank">${d.id}</a>` + (d.id === E.checklist ? ` ${E.why}` : ""));
     else if (ck) info.push(E.checklist ? "no checklist chosen" : E.why);
     if (!sp.value && E.matches && E.matches.length > 1) info.push(`<b>name fits several: ${E.matches.map(esc).join(", ")}</b>`);

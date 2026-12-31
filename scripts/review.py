@@ -59,13 +59,15 @@ def species_of(base):
 
 
 def overrides_for(name, ov):
-    out = {"archive": {}, "listen": {}, "species": None, "skip": False, "source": None}
+    out = {"archive": {}, "listen": {}, "species": None, "focal": "", "skip": False, "source": None}
     for pat, d in (ov or {}).items():
         if pat != "*" and pat.lower() not in name.lower():
             continue
         for k, v in d.items():
             if k == "species":
                 out["species"] = v
+            elif k == "focal":           # species suggested on the page, instead of the file name's
+                out["focal"] = v
             elif k == "skip":
                 out["skip"] = bool(v)
             elif k == "source":          # free label shown on the card, e.g. "phone" or "mic"
@@ -202,6 +204,7 @@ def build(out, files, ov=None, iteration=1, title=None, jobs=6, checklists=None)
         lists = eb.load(checklists)
         for r in recs:
             r["ebird"] = eb.suggest(r["file"], r["species"], lists)
+            r["ebird"]["species"] = overrides_for(r["file"], ov)["focal"] or r["ebird"]["species"]
     with open(os.path.join(out, "notes.csv"), "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["file", "profile", "processing_note"])

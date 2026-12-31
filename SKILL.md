@@ -131,6 +131,8 @@ below: never process into it.
 | hiss or insects above the bird | `"listen.nr_db": 9` or a band-cut; `"listen.lp"` not below 8000 (lower dulls the song) |
 | tone cut hurts the bird | `"listen.notch": 0` |
 | handling still audible | `"listen.handling_db": 14`; or a shorter `"trim_s": [start, end]` in seconds |
+| a single thump or tick to remove | `"listen.quiet_s": [[start, end]]` in seconds, ending before the next note: lowered to the background, nothing cut |
+| species typed in a comment (unknown sound: `bird sp.`) | `"focal": "bird sp."` |
 | clicks left / bird notes damaged as clicks | `"listen.click_k": 9` / `"listen.declick": 0` |
 | distorted peaks but no clipping detected | `"listen.declip_force": 1` (declips above 0.88 × peak; for soft-limited files rescaled below 0 dBFS) |
 | too quiet / too loud | `"target_db": -1` / `-6` (both versions; prefix `archive.` or `listen.` for one) |

@@ -64,6 +64,7 @@ COMMON = dict(
     # frequencies; notes closer than trim_join_s are one passage; background kept on each side
     note_db=9.0, note_min_hz=800.0, noisy_db=8.0, trim_join_s=5.0, trim_pad_s=1.5,
     fade_s=0.03,
+    quiet_s=(),              # manual [[start, end], ...] in seconds: noises lowered to the background
     # noise profile for noise reduction: the quietest stretches of this length
     profile_s=1.0, profile_n=3,
     max_gain_db=40.0,
@@ -697,6 +698,22 @@ def band_cut(x, sr, f0, bw, depth_db):
     return x - (1 - g) * zp(sos, x)
 
 
+def quiet_noise(y, sr, a, b, ctx=1.0, n=512):
+    """Lower a noise between a and b (s), frequency by frequency, to the level of the second on each
+    side. Only lowers; nothing is cut or filled in."""
+    i0, i1 = max(0, int((a - ctx) * sr)), min(len(y), int((b + ctx) * sr))
+    _, t, Z = signal.stft(y[i0:i1], sr, nperseg=n, noverlap=n * 3 // 4)
+    t = t + i0 / sr
+    inside = (t > a - n / 2 / sr) & (t < b + n / 2 / sr)
+    A = np.abs(Z)
+    ref = np.median(A[:, ~inside], axis=1)[:, None]
+    Z[:, inside] *= np.minimum(1, ref / (A[:, inside] + 1e-12))
+    z = signal.istft(Z, sr, nperseg=n, noverlap=n * 3 // 4)[1][:i1 - i0]
+    j0, j1 = max(0, int((a - n / sr) * sr)), min(len(y), int((b + n / sr) * sr))
+    y[j0:j1] = z[j0 - i0:j1 - i0]
+    return y
+
+
 def musical_index(x_before, x_after, sr, frames, lo, hi, nfft=2048, hop=512):
     """Background 'graininess' growth (dB): spread of the log spectrum over time and frequency in
     the background frames. Spectral gating artifacts (musical / watery noise) raise it."""
@@ -782,6 +799,10 @@ def clean(x, sr, R):
             if c == 0 and cut:
                 done.append("band-cut " + ", ".join(f"{f0 / 1000:.2f} kHz -{d:.0f} dB" for f0, d in cut)
                             + " (steady insect/tone)")
+        for a, b in p["quiet_s"]:
+            y = quiet_noise(y, sr, a, b)
+            if c == 0:
+                done.append(f"noise at {a:.1f} s lowered to the background level")
         need = R.get("event_bg_db") is None or R["event_bg_db"] < p["nr_need_db"]
         if c == 0 and p.get("nr_db", 0) > 0 and not need:
             R["nr_skipped"] = f"background {R['event_bg_db']:.0f} dB below the bird: no noise reduction needed"

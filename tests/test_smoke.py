@@ -208,6 +208,16 @@ def test_suggest_trim():
     assert cleanup.suggest_trim(cleanup.analyze(x, SR, overrides=dict(trim_s=[2, 5]))) == [2, 5]
 
 
+def test_quiet_noise():
+    """A marked thump drops to the background; the sound around it is untouched."""
+    x = 0.01 * np.random.default_rng(3).standard_normal(6 * SR)
+    y = x.copy()
+    y[3 * SR:int(3.3 * SR)] += 0.3 * np.random.default_rng(4).standard_normal(int(0.3 * SR))
+    z = cleanup.quiet_noise(y.copy(), SR, 2.99, 3.31)
+    assert np.array_equal(z[:int(2.9 * SR)], x[:int(2.9 * SR)]) and np.array_equal(z[int(3.4 * SR):], x[int(3.4 * SR):])
+    assert z[3 * SR:int(3.3 * SR)].std() < 0.012 and len(z) == len(x)
+
+
 def test_accept_and_finish():
     """Feedback sent from the page; the accepted recording is cut where the user set the trim."""
     import urllib.request
