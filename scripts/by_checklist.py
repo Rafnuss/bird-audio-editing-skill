@@ -9,7 +9,7 @@ CHECKLISTS.csv: one row per checklist with the eBird API 2.0 field names subId, 
 ("YYYY-MM-DD HH:MM"), locName, latitude, longitude (e.g. from the API's checklist feed, or
 "My eBird Data" renamed to these columns). OBS.csv: subId, commonName per observation.
 SRC_DIR: the WAV files to copy, named "YYYY-MM-DD HHMM ..." or "YYYY-MM-DD HH_MM...", for example
-the review's processed/listen folder.
+the review's processed folder.
 
 A recording goes to the latest checklist of the same day that started at or before it; one made
 up to --before-min minutes before a checklist started goes to that checklist. The rest go to

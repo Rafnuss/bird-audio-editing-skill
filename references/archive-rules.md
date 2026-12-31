@@ -1,6 +1,6 @@
 # Audio processing rules: eBird / Macaulay Library and xeno-canto
 
-**Summary for the skill:** the `archive` profile follows section 1 (trim, low-cut only when low-frequency noise masks the bird, -3 dB peak) with two deliberate departures, both defaults that can be changed: the low-cut may go up to 500 Hz (1 kHz in strong wind, always below the bird), and a light 3 dB noise reduction is applied where the background is audible. Section 1 forbids any noise reduction, so this is declared in the processing note and can be switched off per file (`"archive.nr_db": 0`). Noise reduction, notches, declipping, click repair and spectral edits belong only in the `listen` version, which must not be uploaded to eBird/Macaulay. For xeno-canto, upload the archive version, or the listen version with every step declared in Remarks (the XC team prefers no filtering).
+**Summary for the skill:** these are the archives' own rules, kept for reference. The skill's processed version goes further than section 1 allows (6 dB noise reduction, band-cuts on insect tones, high-cut, declipping, click repair), by choice, and declares every step in the processing note. For stricter files, switch those steps off (see the README).
 
 Pages accessed: 2026-12-08. Rules are paraphrased unless in quotation marks. The "last modified" dates are the ones the pages showed.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Process recordings with both profiles and build a local A/B review page.
+"""Process recordings and build a local A/B review page.
 
 Usage:
   uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib \
@@ -17,18 +17,17 @@ Usage:
 
 OUTDIR gets (the input files are only read):
   index.html                    the review page (open through `serve`: playback needs http)
-  processed/archive/<name>.wav  eBird/Macaulay version with the suggested trim (same sample format as the original)
-  processed/listen/<name>.wav   light restoration (same sample format as the original)
+  processed/<name>.wav          processed, with the suggested trim (same sample format as the original)
   reports/<id>.json             detection results and every setting used
   audacity/<id>.md              the same processing as Audacity steps (see audacity.py)
-  notes.csv                     file, profile, processing note to paste into media notes / Remarks
+  notes.csv                     file, processing note to paste into media notes / Remarks
   audio/, img/                  16-bit previews (untrimmed) and spectrograms for the page
   build.json                    source files and overrides, read by `finish`
 
 overrides.json (optional), applied in order; "*" matches every file, other keys match a
-substring of the file name; "archive." / "listen." prefixes limit a key to one profile:
-  {"*": {"listen.nr_db": 5},
-   "great horned": {"species": "great horned owl", "listen.hp": 80, "skip": false,
+substring of the file name:
+  {"*": {"nr_db": 5},
+   "great horned": {"species": "great horned owl", "hp": 80, "skip": false,
                     "source": "external mic"}}      # source: a label shown on the card
 """
 import csv
@@ -44,7 +43,6 @@ from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROFILES_ORDER = ("archive", "listen")
 
 
 def species_of(base):
@@ -59,7 +57,7 @@ def species_of(base):
 
 
 def overrides_for(name, ov):
-    out = {"archive": {}, "listen": {}, "species": None, "focal": "", "skip": False, "source": None}
+    out = {"set": {}, "species": None, "focal": "", "skip": False, "source": None}
     for pat, d in (ov or {}).items():
         if pat != "*" and pat.lower() not in name.lower():
             continue
@@ -72,12 +70,8 @@ def overrides_for(name, ov):
                 out["skip"] = bool(v)
             elif k == "source":          # free label shown on the card, e.g. "phone" or "mic"
                 out["source"] = v
-            elif "." in k:
-                prof, key = k.split(".", 1)
-                out.setdefault(prof, {})[key] = v
             else:
-                for prof in PROFILES_ORDER:
-                    out[prof][k] = v
+                out["set"][k] = v
     return out
 
 
@@ -149,46 +143,40 @@ def work(args):
     subtype = sf.info(path).subtype
     mono_raw = (x.mean(1) if x.ndim > 1 else x)
     mono_raw = mono_raw - mono_raw.mean()
-    Rs = {prof: analyze(x, sr, species=species, profile=prof, overrides=o[prof]) for prof in PROFILES_ORDER}
-    trim = suggest_trim(Rs["listen"])
-    reps, ys = {}, {}
-    for prof, R in Rs.items():
-        whole = clean(x, sr, dict(R, trim=[0.0, R["dur"]]))[0]     # the page needs both sides of the trim
-        ys[prof] = whole.mean(1) if whole.ndim > 1 else whole
-        R["trim"] = trim
-        R["file"] = os.path.basename(path)
-        y, R = clean(x, sr, R)
-        dst = os.path.join(out, "processed", prof, base + ".wav")
-        sf.write(dst, y.astype(np.float32), sr, subtype=subtype)
-        reps[prof] = public(R)
-        with open(os.path.join(out, "reports", f"{rid}_{prof}.json"), "w") as fh:
-            json.dump(reps[prof], fh, indent=1, default=float)
-    L = reps["listen"]
-    fmax = nice_fmax(L, sr)
-    # previews: everything at the listen version's level, one colour scale for all three
-    ref = level_match(mono_raw, ys["listen"], sr, 0.0)
-    arch = level_match(ys["archive"], ys["listen"], sr, 0.0)
-    dur = L["dur"]
+    R = analyze(x, sr, species=species, overrides=o["set"])
+    whole = clean(x, sr, dict(R, trim=[0.0, R["dur"]]))[0]         # the page needs both sides of the trim
+    whole = whole.mean(1) if whole.ndim > 1 else whole
+    R["trim"] = suggest_trim(R)
+    R["file"] = os.path.basename(path)
+    y, R = clean(x, sr, R)
+    sf.write(os.path.join(out, "processed", base + ".wav"), y.astype(np.float32), sr, subtype=subtype)
+    rep = public(R)
+    with open(os.path.join(out, "reports", f"{rid}.json"), "w") as fh:
+        json.dump(rep, fh, indent=1, default=float)
+    fmax = nice_fmax(rep, sr)
+    # previews: both at the processed level, one colour scale
+    ref = level_match(mono_raw, whole, sr, 0.0)
+    dur = rep["dur"]
     vmax = None
-    for k, z in (("listen", ys["listen"]), ("archive", arch), ("orig", ref)):
+    for k, z in (("proc", whole), ("orig", ref)):
         z16 = np.clip(z, -1, 1).astype(np.float32)
         sf.write(os.path.join(out, "audio", f"{rid}_{k}.wav"), z16, sr, subtype="PCM_16")
         v = spec_img(z, sr, os.path.join(out, "img", f"{rid}_{k}.jpg"), dur, 0.0, fmax, vmax=vmax)
         vmax = vmax if vmax is not None else v
     with open(os.path.join(out, "audacity", f"{rid}.md"), "w") as fh:
-        fh.write(aud.recipe_markdown(reps["listen"], reps["archive"]))
+        fh.write(aud.recipe_markdown(rep))
     m = re.match(r"(\d{4}-\d\d-\d\d)[ _](\d\d)[_:]?(\d\d)", base)
     loc = re.search(r"•\s*(.*?)(?:\b[A-Z]{2}\b|\)|$)", base)
     info = dict(id=rid, file=os.path.basename(path), species=species, fmax=fmax, sr=sr, source=o["source"],
                 when=f"{m.group(1)} {m.group(2)}:{m.group(3)}" if m else "",
                 where=(loc.group(1).strip(" ,(") if loc else ""), dur=dur,
-                listen=reps["listen"], archive=reps["archive"], secs=round(time.time() - t_start, 1))
+                proc=rep, secs=round(time.time() - t_start, 1))
     print(f"{rid} done in {info['secs']:5.1f}s  {species}", flush=True)
     return info
 
 
 def build(out, files, ov=None, iteration=1, title=None, jobs=6, checklists=None):
-    for d in ("audio", "img", "reports", "audacity", "processed/archive", "processed/listen"):
+    for d in ("audio", "img", "reports", "audacity", "processed"):
         os.makedirs(os.path.join(out, d), exist_ok=True)
     todo = []
     for i, p in enumerate(files, 1):
@@ -207,10 +195,9 @@ def build(out, files, ov=None, iteration=1, title=None, jobs=6, checklists=None)
             r["ebird"]["species"] = overrides_for(r["file"], ov)["focal"] or r["ebird"]["species"]
     with open(os.path.join(out, "notes.csv"), "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["file", "profile", "processing_note"])
+        w.writerow(["file", "processing_note"])
         for r in recs:
-            for prof in PROFILES_ORDER:
-                w.writerow([r["file"], prof, r[prof]["processing_note"]])
+            w.writerow([r["file"], r["proc"]["processing_note"]])
     data = dict(iteration=iteration, title=title or "Recording cleanup review", recs=recs,
                 built=time.strftime("%Y-%m-%d %H:%M"), overrides=ov or {})
     tpl = open(os.path.join(HERE, "review_template.html"), encoding="utf-8").read()
@@ -233,7 +220,7 @@ def finish_one(args):
     base = os.path.splitext(rec["file"])[0]
     o = overrides_for(base, ov)
     x, sr = sf.read(path, dtype="float64", always_2d=False)
-    R = analyze(x, sr, species=o["species"] or species_of(base), profile=rec["version"], overrides=o[rec["version"]])
+    R = analyze(x, sr, species=o["species"] or species_of(base), overrides=o["set"])
     R["trim"] = rec["trim"]
     y, R = clean(x, sr, R)
     sf.write(os.path.join(out, "accepted", rec["file"]), y.astype(np.float32), sr, subtype=sf.info(path).subtype)
@@ -251,8 +238,8 @@ def finish(out, jobs=4):
         notes = list(ex.map(finish_one, [(b["files"][r["file"]], r, b["overrides"], out) for r in recs]))
     with open(os.path.join(out, "accepted.csv"), "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["file", "version", "species", "checklist", "start_s", "end_s", "processing_note", "comment"])
-        w.writerows([r["file"], r["version"], r["species"], r["checklist"], *r["trim"], n, r["note"]]
+        w.writerow(["file", "species", "checklist", "start_s", "end_s", "processing_note", "comment"])
+        w.writerows([r["file"], r["species"], r["checklist"], *r["trim"], n, r["note"]]
                     for r, n in zip(recs, notes))
     print(f"{len(recs)} accepted recordings -> {os.path.join(out, 'accepted')}")
 

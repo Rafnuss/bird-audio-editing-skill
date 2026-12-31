@@ -2,13 +2,13 @@
 """Audacity side of the skill: manual recipes, macros and live control through mod-script-pipe.
 
 Usage:
-  python3 audacity.py recipe REPORT.json [REPORT2.json]   # Markdown steps (Audacity 3.7 menus)
+  python3 audacity.py recipe REPORT.json                  # Markdown steps (Audacity 3.7 menus)
   python3 audacity.py macro REPORT.json OUT.txt           # macro file (import via Tools > Macro Manager)
   python3 audacity.py check                               # is mod-script-pipe reachable?
   python3 audacity.py open FILE [FILE ...]                # import into the running Audacity, spectrogram view
   python3 audacity.py apply REPORT.json [--track N]       # run the report's filters on track N (default 0)
 
-REPORT.json is written by cleanup.py (--report) or review.py (reports/<id>_<profile>.json).
+REPORT.json is written by cleanup.py (--report) or review.py (reports/<id>.json).
 Standard library only. mod-script-pipe must be enabled once: Audacity > Settings > Modules >
 mod-script-pipe = Enabled, then restart Audacity.
 """
@@ -52,66 +52,26 @@ def macro_lines(R):
         out.append(f'High-passFilter:FREQUENCY="{R["hp"]["hz"]:.0f}" ROLLOFF="{ROLLOFF.get(R["hp"]["slope_db_oct"], "dB24")}"')
     if R.get("lp", {}).get("hz"):
         out.append(f'Low-passFilter:FREQUENCY="{R["lp"]["hz"]:.0f}" ROLLOFF="dB48"')
-    if R.get("profile") == "listen":
-        for q in R.get("tones", []):
-            if "cut_db" not in q:
-                continue
-            lo, hi = q["f0"] - q["bw"] / 2, q["f0"] + q["bw"] / 2
-            out.append(f'FilterCurve:f0="{lo - q["bw"] / 2:.0f}" v0="0" f1="{lo:.0f}" v1="-{q["cut_db"]:.0f}" '
-                       f'f2="{hi:.0f}" v2="-{q["cut_db"]:.0f}" f3="{hi + q["bw"] / 2:.0f}" v3="0" '
-                       'FilterLength="8191" InterpolateLin="0" InterpolationMethod="B-spline"')
+    for q in R.get("tones", []):
+        if "cut_db" not in q:
+            continue
+        lo, hi = q["f0"] - q["bw"] / 2, q["f0"] + q["bw"] / 2
+        out.append(f'FilterCurve:f0="{lo - q["bw"] / 2:.0f}" v0="0" f1="{lo:.0f}" v1="-{q["cut_db"]:.0f}" '
+                   f'f2="{hi:.0f}" v2="-{q["cut_db"]:.0f}" f3="{hi + q["bw"] / 2:.0f}" v3="0" '
+                   'FilterLength="8191" InterpolateLin="0" InterpolationMethod="B-spline"')
     peak = _peak_db(R, -3.0)
     out.append(f'Normalize:ApplyVolume="1" PeakLevel="{peak:.1f}" RemoveDcOffset="1" StereoIndependent="0"')
     return out
 
 
-def recipe_markdown(L, A=None):
-    """Step-by-step Audacity instructions that reproduce the reports (listen, and archive if given)."""
-    s = [f"# Audacity recipe: {L.get('file', '')}", ""]
+def recipe_markdown(R):
+    """Step-by-step Audacity instructions that reproduce the report."""
+    s = [f"# Audacity recipe: {R.get('file', '')}", ""]
     s.append("Open the original (File > Import > Audio), switch the track to Spectrogram view "
              "(track menu > Spectrogram), and save the project under a new name. Never overwrite "
              "the original WAV.")
     s.append("")
-    if A:
-        s += ["## Archive version (eBird / Macaulay Library)", ""]
-        n = 1
-        if _trim_text(A):
-            s.append(f"{n}. Trim: delete {_trim_text(A)} "
-                     "(handling noise at the ends). Keep 1–3 s of background before and after the bird.")
-            n += 1
-        if A.get("hp", {}).get("hz"):
-            s.append(f"{n}. Effect > EQ and Filters > High-Pass Filter: Frequency {A['hp']['hz']:.0f} Hz, "
-                     f"Rolloff {A['hp']['slope_db_oct']} dB per octave. ({A['hp']['why']})")
-            n += 1
-        else:
-            s.append(f"{n}. No low-cut ({A.get('hp', {}).get('why', '')}).")
-            n += 1
-        if A.get("nr_passes"):
-            a, b = A["noise_profile"][0]
-            s.append(f"{n}. Light noise reduction: select {a:.1f}–{b:.1f} s (no bird), Effect > Noise Removal "
-                     f"and Repair > Noise Reduction > Get Noise Profile; select all, Noise reduction {_nr_db(A, 3)}, "
-                     "Sensitivity 6, Frequency smoothing 6, Reduce. (Macaulay's rules allow none: declare it, "
-                     "or skip this step for a strictly compliant file.)")
-            n += 1
-        lv = next((d for d in A.get("done", []) if d.startswith("level")), "")
-        thumps = next((d for d in A.get("done", []) if "lowered by up to" in d), None)
-        if thumps:
-            s.append(f"{n}. {thumps[0].upper() + thumps[1:]}: select each thump (yellow marks) and "
-                     "Effect > Volume and Compression > Amplify with a negative gain, before normalising.")
-            n += 1
-        tgt = "-3.0"
-        m = re.search(r"to (-?\d+) dBFS", lv)
-        if m:
-            tgt = f"{float(m.group(1)):.1f}"
-        s.append(f"{n}. Normalize to the bird's loudest note: select a stretch with the bird but without "
-                 f"handling thumps, read its peak (Analyze > Contrast or the meter), then Effect > Volume and "
-                 f"Compression > Amplify the whole track so that peak sits at {tgt} dBFS ({lv}).")
-        s.append(f"{n + 1}. Export as WAV with the original's encoding (File > Export Audio > WAV, same "
-                 "encoding as the original). No notch, Clip Fix or Click Removal in this version.")
-        s.append("")
-    s += ["## Listening version (light restoration)", ""]
     n = 1
-    R = L
     if _trim_text(R):
         s.append(f"{n}. Trim: delete {_trim_text(R)}.")
         n += 1
@@ -232,10 +192,7 @@ def main(argv):
         print(__doc__)
         return 2
     if argv[0] == "recipe":
-        reps = [json.load(open(a)) for a in argv[1:3]]
-        L = next((r for r in reps if r.get("profile") == "listen"), reps[0])
-        A = next((r for r in reps if r.get("profile") == "archive"), None)
-        print(recipe_markdown(L, A))
+        print(recipe_markdown(json.load(open(argv[1]))))
     elif argv[0] == "macro":
         R = json.load(open(argv[1]))
         with open(argv[2], "w") as fh:

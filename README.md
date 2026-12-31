@@ -4,34 +4,23 @@ A [Claude Code](https://claude.com/claude-code) skill that edits bird sound reco
 with a phone) conservatively, and lets you judge the result by ear before anything is delivered.
 
 Ask Claude something like *"Clean up the recordings in ~/sounds/2026-11 for eBird and make me a
-nicer version to listen to"*, and it analyses each file, writes two processed versions next to
+nicer version to listen to"*, and it analyses each file, writes a processed version next to
 (never over) the originals, and opens a review page where you compare them.
 
-## Two versions, and why
+## What it does
 
-| Version | For | What it does |
-|---|---|---|
-| **archive** | eBird / Macaulay Library, xeno-canto | trims handling noise at the ends; a low-cut only when wind or rumble masks the bird (up to 500 Hz, 1 kHz in strong wind, always below the bird); a light 3 dB noise reduction only where the background is audible; the bird's peak to −3 dBFS with handling thumps lowered. No high-cut, notch, declipping or click repair. |
-| **listen** | listening, talks, a declared xeno-canto upload | declipping, click repair, adaptive low-cut (high-pass) 100–500 Hz that never reaches the bird's lowest note, high-cut (low-pass) above the bird, band-cuts on steady insect tones outside the bird band, local low-cut on handling bursts, light noise reduction (6 dB), level. |
+One processed version per recording, with a light touch: declipping, click repair, adaptive low-cut
+(high-pass) 100–500 Hz that never reaches the bird's lowest note (1 kHz in strong wind), high-cut
+(low-pass) above the bird, band-cuts on steady insect tones outside the bird band, local low-cut on
+handling bursts, light noise reduction (6 dB), a trim around the bird, and level.
 
-Sound archives want an accurate copy of what was recorded; listeners want something pleasant.
-One file cannot be both, so the skill makes two and says which goes where.
-
-**Archive rules in short** (details, quotes and sources in
-[references/archive-rules.md](references/archive-rules.md)):
-
-- **eBird / Macaulay Library**: trim, normalise the loudest target sound to −3 dB peak, and
-  filter low-frequency noise only where it masks the bird. Heavy filtering, removing other birds
-  or insects, reconstructed sound and noise reduction ("AI or otherwise") are not acceptable and
-  can get a recording tagged *Over-edited* or *Artificial*. The archive version's 3 dB noise
-  reduction is a deliberate, declared departure; set `"*": {"archive.nr_db": 0}` in
-  `overrides.json` (or `--set nr_db=0`) for strictly compliant files.
-- **xeno-canto**: recordists are asked to avoid filtering; an upload's sound can never be
-  replaced later, only its metadata. Upload the archive version, or the listen version with its
-  processing note in Remarks.
-- **Declare the processing** in either case: each processed file comes with a one-line
-  processing note for the eBird media comments (per recording, in Manage Media) or the
-  xeno-canto Remarks.
+**Sound archives ask for less.** eBird / Macaulay Library accepts trimming, normalising and a
+low-cut against wind, but not noise reduction or removing insects, and can tag a recording
+*Over-edited*; xeno-canto asks recordists to avoid filtering. For stricter files, switch those steps
+off (`"*": {"nr_db": 0, "notch": 0, "lp": 0, "declip": 0, "declick": 0, "handling_fix": 0}` in
+`overrides.json`). Each processed file comes with a one-line processing note for the eBird media
+comments or the xeno-canto Remarks. Rules and sources:
+[references/archive-rules.md](references/archive-rules.md).
 
 ## What it detects
 
@@ -43,8 +32,8 @@ bitterns, nightjars, …) are recognised from the file name and keep a lower low
 
 ## Review page
 
-A local page shows the original and both versions as spectrograms, plays them at the same
-loudness and switches between them at the same moment (keys 1/2/3), with marks for everything
+A local page shows the original and processed versions as spectrograms, plays them at the same
+loudness and switches between them at the same moment (keys 1/2), with marks for everything
 that was detected. Each recording comes with a suggested species and eBird checklist (your public
 checklists, matched by time) and a suggested trim around the bird, with edges to drag; accept it or
 leave it out. `review.py finish` cuts the accepted recordings and lists them in `accepted.csv`. Feedback chips and notes go back to Claude, which turns them into per-file
@@ -77,14 +66,14 @@ PY="uv run --with numpy --with scipy --with soundfile --with noisereduce --with 
 python3 scripts/import_phone.py copy sounds/                # new Merlin recordings from an Android phone (adb)
 python3 scripts/import_phone.py delete sounds/              # list what can be deleted there; --yes deletes
 $PY scripts/cleanup.py analyze IN.wav                       # what it detects, as JSON
-$PY scripts/cleanup.py clean IN.wav OUT.wav --profile listen --set nr_db=5 --report OUT.json
-$PY scripts/review.py build review-1 sounds/*.wav --jobs 6  # both versions + review page
+$PY scripts/cleanup.py clean IN.wav OUT.wav --set nr_db=5 --report OUT.json
+$PY scripts/review.py build review-1 sounds/*.wav --jobs 6  # processed files + review page
 python3 scripts/ebird_checklists.py "Your Name" KE review-1/ebird sounds/*.wav   # then build with --checklists review-1/ebird
 python3 scripts/review.py serve review-1 --port 8791        # open the printed URL
 $PY scripts/review.py finish review-1                       # the accepted recordings, cut at the chosen trim
-python3 scripts/audacity.py recipe review-1/reports/01_listen.json review-1/reports/01_archive.json
+python3 scripts/audacity.py recipe review-1/reports/01.json
 $PY scripts/recover_crops.py crops/ originals/ recovered/   # 16-bit crops -> float, peaks restored
-python3 scripts/by_checklist.py checklists.csv review-1/processed/listen by-checklist/
+python3 scripts/by_checklist.py checklists.csv review-1/processed by-checklist/
 ```
 
 ## Layout
@@ -92,8 +81,8 @@ python3 scripts/by_checklist.py checklists.csv review-1/processed/listen by-chec
 ```
 SKILL.md                      instructions Claude follows
 scripts/import_phone.py       copy Merlin recordings from an Android phone, verify, free the space
-scripts/cleanup.py            detection and repair (archive and listen profiles)
-scripts/review.py             batch build of both versions + the A/B review page, feedback server
+scripts/cleanup.py            detection and repair
+scripts/review.py             batch processing + the A/B review page, feedback server
 scripts/review_template.html  the review page
 scripts/ebird_checklists.py   fetch your eBird checklists and suggest checklist and species
 scripts/audacity.py           Audacity recipe, macro and mod-script-pipe control (standard library only)

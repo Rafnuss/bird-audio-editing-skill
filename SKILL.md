@@ -5,20 +5,15 @@ description: Edit bird sound recordings (WAV, typically made with a phone) conse
 
 # Bird audio editing
 
-Two outputs per recording, both written next to (never over) the original:
+One processed version per recording, written next to (never over) the original, for uploads and
+listening alike. It is a light touch: declip, click repair, adaptive low-cut 100–500 Hz (1 kHz in
+strong wind, always below the bird), high-cut above the bird, band-cuts on steady insect tones
+outside the bird band, local low-cut on handling bursts, light noise reduction (6 dB; 9 dB when the
+bird is less than 15 dB over the hiss and the result stays clean), trim around the bird, level.
 
-| Version | For | What it does |
-|---|---|---|
-| **archive** | eBird / Macaulay Library, xeno-canto | trim handling noise at the ends; low-cut (24 dB/oct) only if low noise is ≥ 10 dB above the bird, up to 500 Hz (1 kHz in strong wind), always below the bird; light 3 dB noise reduction only where the background is within 25 dB of the bird; the bird's peak to −3 dBFS (handling thumps excluded and lowered). |
-| **listen** | listening, talks, a declared xeno-canto upload | declip, click repair, adaptive low-cut 100–500 Hz, high-cut above the bird, band-cuts on steady insect tones outside the bird band, local low-cut on handling bursts, light noise reduction (6 dB; 9 dB when the bird is less than 15 dB over the hiss and the result stays clean), level. |
-
-Why two: Macaulay Library rejects heavy filtering, removing insects or other birds and
-reconstructed sound, and tags offenders "Over-edited" or "Artificial" (hidden). Its rules also
-say no noise reduction at all ("AI or otherwise"). The archive version's light 3 dB pass, only
-where the background is audible and always declared, is a deliberate departure from that rule:
-say so when the archive version is handed over, and set `"*": {"archive.nr_db": 0}` for strictly
-compliant files if the user prefers. xeno-canto asks recordists to avoid filtering, and the sound of an upload can never be
-replaced later, only its metadata. Details and sources: references/archive-rules.md.
+eBird / Macaulay Library asks for less than this (no noise reduction, no removal of insects) and
+may tag a recording "Over-edited"; the processing is declared with each upload. Rules and sources:
+references/archive-rules.md.
 
 **Calibrated on phone recordings** (phone built-in microphone, Merlin-style 16-bit 44.1 kHz WAV:
 AGC levels near 0 dBFS, wind, handling, sometimes a call-mode band limit). Recordings from an
@@ -37,15 +32,14 @@ same way. Build each source as its own review, or label it with `"source"` in `o
    high-cut above the highest; steady tones inside the bird band are reported, not cut. Owls,
    doves, bitterns, nightjars and other low voices cap the low-cut at 100–200 Hz (species words
    in the file name or `--species`).
-4. **Noise reduction is light**: listen 6 dB on the Audacity scale (5–7 dB; 9 dB on hissy files if no
-   graininess appears), archive 3 dB and
-   only where the background is audible. A second pass only if the first is clean. Listen for watery, warbling or "underwater" artifacts and for a bird that
+4. **Noise reduction is light**: 6 dB on the Audacity scale (5–7 dB; 9 dB on hissy files if no
+   graininess appears). A second pass only if the first is clean. Listen for watery, warbling or "underwater" artifacts and for a bird that
    loses its soft notes or reverb tail. Less is better than more.
 5. **Declare the processing** with the upload: on eBird, per recording in Manage Media (the media
    comments field of each asset); on xeno-canto, in Remarks. The text is in `notes.csv` and each
-   report's `processing_note`, and must match the version actually uploaded.
+   report's `processing_note`; for accepted recordings, in `accepted.csv`.
 6. **The user judges by ear** on the review page before anything is delivered.
-7. **Level: the bird's peak to −3 dBFS** is the starting point (right for ~95 % of files).
+7. **Level: the bird to −3 dBFS** (99.95th percentile) is the starting point (right for ~95 % of files).
    Handling thumps and clicks do not count; if they would then pass −1 dBFS they are lowered
    locally. A very loud background lowers the target by up to 6 dB. Anything else is a per-file
    `target_db` override after review.
@@ -91,20 +85,20 @@ below: never process into it.
    such as KE or CH-BE; key in `EBIRD_API_KEY`).
 3. **Build the review**: `$PY $S/scripts/review.py build OUT FILE... --jobs 6 [--title "…"]
    [--checklists OUT/ebird]`
-   (5–20 s per file). Writes `processed/{archive,listen}/`, `reports/`, `audacity/`,
+   (5–20 s per file). Writes `processed/`, `reports/`, `audacity/`,
    `notes.csv` and `index.html` (layout in the script's docstring).
 4. **Show it.** Serve with `python3 $S/scripts/review.py serve OUT --port 8791` (standard library
    only; it exits after the user clicks *Send feedback*). In the Claude desktop app add a
    `.claude/launch.json` entry that runs this command and open it with `preview_start`; elsewhere
-   run it in the background and give the URL. The page plays original / archive / listen at the
-   same loudness (keys 1/2/3 switch at the same moment, X toggles), with overlays for trim,
+   run it in the background and give the URL. The page plays original / processed at the
+   same loudness (keys 1/2 switch at the same moment, X toggles), with overlays for trim,
    clipping (red), clicks (white), handling (yellow), noise profile (green), bird band and filter
    lines.
    Each card suggests a species (from the file name) and, with `--checklists`, the checklist running
    at that time; the user corrects them, drags the blue edges to adjust the suggested trim (around
-   the best passage of the most prominent bird), picks the version, and clicks **Accept** or **Don't use**.
+   the best passage of the most prominent bird), and clicks **Accept** or **Don't use**.
 5. **Read `OUT/feedback.json`** (per recording: `id`, `file`, `decision` = accept, skip or empty,
-   `species`, `checklist`, `version`, `trim` = [start, end] in s, `trim_moved`, `tags` = the chips ticked, `note`)
+   `species`, `checklist`, `trim` = [start, end] in s, `trim_moved`, `tags` = the chips ticked, `note`)
    and turn it into `overrides.json` (table below). Explain each change in one line. If the user
    pastes copied feedback in the chat instead, use that.
 6. **Rebuild** with `--overrides overrides.json --iteration 2` into the same OUT, serve again.
@@ -113,30 +107,27 @@ below: never process into it.
    Repeat until every recording is decided. Keep `overrides.json` with the outputs: it is the record of
    the manual decisions.
 7. **Deliver**: `$PY $S/scripts/review.py finish OUT` writes the accepted recordings, cut at the
-   chosen trim, to `OUT/accepted/` and lists them in `OUT/accepted.csv` (file, version, species, checklist, processing
-   note, comment), or `processed/archive/` and `processed/listen/` when there were no decisions. Say which
-   version goes where (table at the top).
+   chosen trim, to `OUT/accepted/` and lists them in `OUT/accepted.csv` (file, species, checklist, processing
+   note, comment). When there were no decisions, deliver `processed/`.
 
 ### Feedback → overrides
-`overrides.json` keys match a substring of the file name (`"*"` = all files); `listen.` or
-`archive.` limits a setting to one version.
+`overrides.json` keys match a substring of the file name (`"*"` = all files).
 
-| Feedback chip | Override (listen unless stated) |
+| Feedback chip | Override |
 |---|---|
-| too much noise reduction / watery / artifacts | `"listen.nr_db": 4` (or 0 to switch it off) |
-| more noise reduction | `"listen.nr_db": 7`, or `"listen.nr_passes": 2` (second pass kept only if clean); archive: `"archive.nr_need_db": 99` to apply its 3 dB everywhere |
-| low-cut too high | `"hp": <lower Hz>` for both versions; check the bird's lowest note on the spectrogram |
+| too much noise reduction / watery / artifacts | `"nr_db": 4` (or 0 to switch it off) |
+| more noise reduction | `"nr_db": 7`, or `"nr_passes": 2` (second pass kept only if clean) |
+| low-cut too high | `"hp": <lower Hz>`; check the bird's lowest note on the spectrogram |
 | rumble / wind still there | `"hp": <higher Hz>` (above 500 Hz is fine for high-voiced birds), never above the bird's lowest note / 1.5 |
-| high-cut too low | `"listen.lp": <higher Hz>` or 0 |
-| hiss or insects above the bird | `"listen.nr_db": 9` or a band-cut; `"listen.lp"` not below 8000 (lower dulls the song) |
-| tone cut hurts the bird | `"listen.notch": 0` |
-| handling still audible | `"listen.handling_db": 14`; or a shorter `"trim_s": [start, end]` in seconds |
-| a single thump or tick to remove | `"listen.quiet_s": [[start, end]]` in seconds, ending before the next note: lowered to the background, nothing cut |
+| high-cut too low | `"lp": <higher Hz>` or 0 |
+| hiss or insects above the bird | `"nr_db": 9` or a band-cut; `"lp"` not below 8000 (lower dulls the song) |
+| tone cut hurts the bird | `"notch": 0` |
+| handling still audible | `"handling_db": 14`; or a shorter `"trim_s": [start, end]` in seconds |
+| a single thump or tick to remove | `"quiet_s": [[start, end]]` in seconds, ending before the next note: lowered to the background, nothing cut |
 | species typed in a comment (unknown sound: `bird sp.`) | `"focal": "bird sp."` |
-| clicks left / bird notes damaged as clicks | `"listen.click_k": 9` / `"listen.declick": 0` |
-| distorted peaks but no clipping detected | `"listen.declip_force": 1` (declips above 0.88 × peak; for soft-limited files rescaled below 0 dBFS) |
-| too quiet / too loud | `"target_db": -1` / `-6` (both versions; prefix `archive.` or `listen.` for one) |
-| prefer archive | deliver the archive version only for that file |
+| clicks left / bird notes damaged as clicks | `"click_k": 9` / `"declick": 0` |
+| distorted peaks but no clipping detected | `"declip_force": 1` (declips above 0.88 × peak; for soft-limited files rescaled below 0 dBFS) |
+| too quiet / too loud | `"target_db": -1` / `-6` |
 | wrong species group (owl taken as handling) | `"species": "barn owl"` |
 | skip a file | `"skip": true` |
 
@@ -144,9 +135,9 @@ All settings, defaults and the detection logic: references/processing.md.
 
 ## One file from the command line
 ```
-$PY $S/scripts/cleanup.py clean IN.wav OUT.wav --profile listen --set nr_db=5 --set hp=150 --report OUT.json
+$PY $S/scripts/cleanup.py clean IN.wav OUT.wav --set nr_db=5 --set hp=150 --report OUT.json
 ```
-`--profile archive` for the upload version. `--set` takes any setting
+`--set` takes any setting
 (`--set 'trim_s=[2.5,41]'`).
 
 ## Crops from float originals
@@ -157,19 +148,18 @@ Build the review from the recovered files; crops that did not match are used as 
 
 ## Sorting by eBird checklist
 
-`python3 $S/scripts/by_checklist.py CHECKLISTS.csv OUTDIR/processed/listen DEST --observations OBS.csv`
+`python3 $S/scripts/by_checklist.py CHECKLISTS.csv OUTDIR/processed DEST --observations OBS.csv`
 copies each file into one folder per checklist, named by its ID (`S…`), matched by date and
 time: the latest checklist of the day that started at or before the recording, or one starting up
 to 15 minutes after it (`--before-min`). Unmatched files go to `_no checklist`. `DEST/index.csv`
 gives minutes since the checklist started, km from its location (when the name has coordinates)
 and species-name hits: check rows with a large distance or no hit, since a later checklist at
-the right place can be the better home. Sort `processed/listen` for listening and
-`processed/archive` when preparing uploads (`--subdir` puts a second set next to the first).
+the right place can be the better home.
 
 ## Audacity
 The user may want to do it, or finish it, in Audacity (3.7):
 - **Recipe**: every build writes `OUT/audacity/<id>.md`, the same processing as Audacity menu
-  steps with the exact values (`python3 $S/scripts/audacity.py recipe LISTEN.json ARCHIVE.json`).
+  steps with the exact values (`python3 $S/scripts/audacity.py recipe REPORT.json`).
 - **Macro**: `audacity.py macro REPORT.json OUT.txt` writes the filter and normalise lines
   (import in Tools > Macro Manager).
 - **Live control**: `audacity.py check | open FILE... | apply REPORT.json` through
@@ -184,24 +174,23 @@ The user may want to do it, or finish it, in Audacity (3.7):
 - **Strong energy below ~150 Hz in gusts**: wind on the phone's microphone. The low-cut rises to
   500 Hz, or 1 kHz in strong wind, but never above the bird's lowest note / 1.5.
 - **Short broadband thumps with low-frequency weight**: handling (fingers, case, pocket). Trimmed
-  at the ends, lowered in level in the archive version, low-cut locally in the listen version.
+  at the ends, low-cut locally and lowered in level inside.
 - **Sharp ceiling at ~7–8 kHz**: the phone recorded in call mode, over Bluetooth or through a
-  codec. Unrecoverable ("never invent bandwidth"); the listen high-cut sits at the edge. If there
+  codec. Unrecoverable ("never invent bandwidth"); the high-cut sits at the edge. If there
   is *nothing at all* above it (no noise floor, 50+ dB down), the sound came through the headset
   input (an external microphone), not the phone's own microphone: say so, and don't use such
   files to judge the defaults.
-- **Flat tops at full scale**: hard clipping (too close or too loud). The listen version declips;
-  the archive version keeps it. A 32-bit float file above 0 dBFS has lost nothing unless the
+- **Flat tops at full scale**: hard clipping (too close or too loud). Declipped. A 32-bit float file above 0 dBFS has lost nothing unless the
   overload happened before the converter (rounded, soft-limited tops in the waveform); then the
-  listen version declips within the bird band (set `"listen.declip_force": 1` if the report
+  it is declipped within the bird band (set `"declip_force": 1` if the report
   says the peaks were kept). A file already rescaled below 0 dBFS hides both
-  clues: if the peaks sound distorted, set `"listen.declip_force": 1`.
+  clues: if the peaks sound distorted, set `"declip_force": 1`.
 - **An external microphone into a phone** (recorder headphone out, adapter, USB-C or TRRS): the
   phone treats it as a call or headset microphone, with a ceiling near 7.4 kHz, automatic gain and
   a noise gate, and line level overloads its input (soft-limited, rounded tops). Nothing above the
   ceiling comes back; tell the user that recording on the recorder itself, or attenuating the
   signal into the phone, avoids it next time.
-- **Narrow steady lines** (crickets, cicadas, engines): band-cuts in the listen version if outside
+- **Narrow steady lines** (crickets, cicadas, engines): band-cuts if outside
   the bird band. **Broad insect chorus**: leave it, or a high-cut if it sits above the bird.
 - Very quiet files with hiss (an external microphone through a headset adapter): the gain
   raises the hiss too; light noise reduction is what helps.
@@ -218,16 +207,13 @@ More in references/practice.md (§8 on phones) and references/processing.md (kno
 - The bird band covers every sound event, including other species: filters set from it keep
   background birds. Removing other species is never done.
 - Very quiet files hit the 40 dB gain cap; the hiss comes up with them.
-- Keep 1–3 s of background before and after the bird for Macaulay; already tightly cropped
+- Keep 1–3 s of background before and after the bird; already tightly cropped
   files get no further trim at the start or end unless there is handling.
-- The page plays all three rows at the same loudness. Where the archive version only changed the
-  level, it looks and sounds like the original, and the row says so.
-- Never upload the listen version to eBird/Macaulay. For xeno-canto prefer archive; a listen
-  version is acceptable only with its processing note in Remarks.
+- The page plays both rows at the same loudness.
 
 ## References
-- references/archive-rules.md: Macaulay/eBird and xeno-canto rules with quotes and URLs, what
-  each version may contain, how to declare processing.
+- references/archive-rules.md: Macaulay/eBird and xeno-canto rules with quotes and URLs, and how
+  to declare processing.
 - references/practice.md: recordist and restoration practice (filter frequencies by group,
   noise-reduction amounts, artifacts, order of operations, phone recording), with sources and
   open disagreements.

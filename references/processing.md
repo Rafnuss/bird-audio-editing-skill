@@ -1,8 +1,7 @@
 # What the scripts detect and do, and how to tune them
 
 All of this is in `scripts/cleanup.py`. Every setting named here can be changed per run with
-`--set key=value`, or per file with `overrides.json` in `review.py` (prefix `archive.` or
-`listen.` to touch one profile only).
+`--set key=value`, or per file with `overrides.json` in `review.py`.
 
 ## Terminology (say it this way to the user)
 
@@ -18,16 +17,13 @@ People often say "low-pass" when they mean the 100–500 Hz rumble filter. That 
 (high-pass)" and "high-cut (low-pass)" in reports, so nobody has to guess.
 
 Audacity's "Rolloff" is dB per octave. The scripts filter forward and backward (zero phase), so
-order 1 = 12 dB/octave, order 2 = 24 dB/octave (the low-cut in both versions, `hp_order`),
+order 1 = 12 dB/octave, order 2 = 24 dB/octave (the low-cut, `hp_order`),
 order 4 = 48 dB/octave (high-cut). The level at the cut-off frequency is −6 dB.
 
 ## Order of operations
 
-archive: trim → low-cut (only if needed) → light noise reduction (only if needed) → level (bird's peak
-to −3 dBFS, thumps lowered). No declipping, click repair, high-cut or band-cuts.
-
-listen: declip → click repair → low-cut and high-cut → local low-cut on handling bursts →
-band-cuts on steady tones → noise reduction → trim and fades → level.
+declip → click repair → low-cut and high-cut → local low-cut on handling bursts →
+band-cuts on steady tones → noises marked by hand (`quiet_s`) → noise reduction → trim and fades → level.
 
 This follows restoration practice (deepest damage first, broadband noise reduction last, the
 noise profile taken after the filters) as summarised in practice.md §1.
@@ -42,7 +38,7 @@ spectrum (30th, 50th, 70th or 90th over time) drops by at least 20 dB across 600
 down for the next 3 kHz, and where the background (30th percentile) drops too. Several
 percentiles because a noise-gated phone file shows the edge only in its loud frames, and an
 overloaded one shows splatter above the edge in its loud frames. Nothing is ever rebuilt above
-the edge ("never invent bandwidth"); the listen high-cut is set at the edge to remove distortion
+the edge ("never invent bandwidth"); the high-cut is set at the edge to remove distortion
 splatter, and declipping is band-limited to it.
 
 **Clipping** (`detect_clipping`): either ≥ 20 samples above 0 dBFS in a 32-bit float file (the
@@ -92,14 +88,11 @@ Shown as green bars on the review page.
 ## Decisions
 
 **Low-cut (high-pass)**
-- listen: `min(cap, lowest band frequency / hp_margin)` clamped to `hp_min`–`hp_max`
+- `min(cap, lowest band frequency / hp_margin)` clamped to `hp_min`–`hp_max`
   (100–500 Hz); `hp_default` 250 Hz when the band cannot be measured. `hp_margin` 1.5 keeps the
   cut-off ≥ 0.6 octave below the bird (< 1 dB loss at its lowest note).
-- archive: the same rule, 24 dB/octave, only if the band below the cut-off is `hp_need_db`
-  (10 dB) louder than the bird band. Macaulay's guide suggests ≤ 250 Hz; the default allows up to
-  `hp_max` 500 Hz, because wind on phone recordings reaches higher.
 - wind: `wind_db` = density of 20–150 Hz against the bird band (outside handling). At
-  `hp_wind_db` (15 dB) or more, both versions may go up to `hp_wind_max` (1 kHz), still never
+  `hp_wind_db` (15 dB) or more, the low-cut may go up to `hp_wind_max` (1 kHz), still never
   above the bird's lowest frequency / `hp_margin`.
 - `cap` comes from the species group in `SPECIES_GROUPS` (matched in the file name or
   `--species`; underscores and digits count as spaces, so `06_00_horned_owl` is an owl): owls, doves and pigeons, bitterns and herons, cracids/tinamous/grouse 100 Hz;
@@ -108,31 +101,27 @@ Shown as green bars on the review page.
   below 100 Hz, cassowary 23–32 Hz, Ring Dove coo about 600 Hz (practice.md §2). For cassowaries
   or grouse drumming set `--set hp=0`.
 
-**High-cut (low-pass), listen only**: `max(lp_min, highest band frequency × 1.25, + 500 Hz)` if
+**High-cut (low-pass)**: `max(lp_min, highest band frequency × 1.25, + 500 Hz)` if
 that is below 85 % of the edge or Nyquist; else the band edge for band-limited files; else
 none. `lp_min` 8 kHz: a 4 kHz high-cut on a trogon singing at 1.1–2 kHz was heard as
 distorted (it removes the harmonics that give the timbre, and a steep 48 dB/oct cut rings), so
 never lower, even by hand, unless the user asks for it. Band-limited files (call-mode, 7.4 kHz) keep their edge; an
 "edge" below `lp_edge_min` (7 kHz; call-mode edges measured 7.0–7.8 kHz) is a noise gate over a quiet file, not a codec limit, and is
-ignored for the high-cut (it put 1.7–5.2 kHz cuts on six gated files). Archives never get a high-cut (Macaulay rates "everything above 2 kHz
-removed" one star).
+ignored for the high-cut (it put 1.7–5.2 kHz cuts on six gated files).
 
-**Handling repair, listen only**: inside the kept part, a local low-cut at
+**Handling repair**: inside the kept part, a local low-cut at
 `min(handling_hp_max, lowest band frequency / 1.5)` is cross-faded in (about 100 ms fades) during
 each burst. Ducking the whole signal was tried first and left audible holes in the background.
 Skipped when it would not be clearly above the global low-cut.
 
-**Band-cuts, listen only**: a zero-phase bell cut (signal minus part of its band-pass) at each
+**Band-cuts**: a zero-phase bell cut (signal minus part of its band-pass) at each
 steady tone outside the bird band, depth = prominence + 3 dB, at most 24 dB, so the tone ends near
 the background rather than in a hole.
 
-**Noise reduction**: listen 6 dB on every file, raised to 9 dB (`nr_strong_db`) when the bird is
+**Noise reduction**: 6 dB on every file, raised to 9 dB (`nr_strong_db`) when the bird is
 less than `nr_strong_below` (15 dB) above its background and the 9 dB result adds no graininess
 (otherwise it falls back to 6 dB): 14 of 28 phone test files, graininess 0.06–0.54 dB against a
-1.5 dB limit. Archive 3 dB (`archive.nr_db`), only when the
-bird band's events are less than `nr_need_db` (25 dB) above its background (`event_bg_db` in the
-report), i.e. where the background is audible: 23 of 28 phone test files. Macaulay's rules allow
-none; this light pass is a deliberate, declared departure. `"archive.nr_db": 0` turns it off.
+1.5 dB limit.
 `noisereduce` in stationary mode with the profile above.
 `nr_db` is on the Audacity scale: noise bins are multiplied by 10^(−dB/20), so 6 dB = ×0.5
 (`prop_decrease = 1 − 10^(−dB/20)`). Default 6 dB (user preference 5–7 dB; recordists advise
@@ -144,15 +133,15 @@ threshold above the noise profile, in standard deviations; `nr_freq_smooth_hz` (
 report gives each pass's graininess change and background change (≈ −5.5 dB for one 6 dB pass).
 
 **Level**: set by the bird. Samples in handling bursts and around clicks are excluded; the
-archive's reference is the remaining peak, the listen version's the remaining 99.95th percentile,
+reference is the remaining 99.95th percentile,
 brought to `target_db` (−3 dBFS; right for ~95 % of the test files). Thumps or
 clicks that then exceed `level_ceil_db` (−1 dBFS) get a smooth local gain reduction (20 ms hold,
 10 ms ramps), reported as "N handling thump(s) lowered by up to X dB". If the background (RMS of
 the background frames) would sit above `bg_max_db` (−24 dBFS), the target is lowered by up to
-`bg_max_cut_db` (6 dB): 2 of 28 phone test files. The listen version keeps a soft limiter above
+`bg_max_cut_db` (6 dB): 2 of 28 phone test files. A soft limiter works above
 −1.9 dBFS. Gain is capped at `max_gain_db` (40 dB); `background_dbfs` in the report gives the
 final background level. Very quiet phone files get loud hiss when amplified (practice.md §8); that
-is the main reason to keep the light noise reduction in the listen version.
+is the main reason to keep the light noise reduction.
 
 **Suggested trim** (`suggest_trim`, used by the review page): notes that rise `note_db` above the
 other frequencies at that moment (so not thumps or wind), at 800 Hz or higher unless the species is
@@ -169,12 +158,12 @@ the scripts never trim into it, but check files that were already cropped tightl
 
 ## Things it does not do (on purpose)
 
-- No spectral editing of single events (a cough, a car): do it by hand in Audacity on the listen
-  version only (audacity.md §5), and declare it.
+- No spectral editing of single events (a cough, a car): do it by hand in Audacity
+  (audacity.md §5), and declare it. `quiet_s` lowers a thump marked by hand to the background.
 - No de-reverberation, no AI tools, no bandwidth extension, no splicing.
-- No removal of other species, rain or broad insect choruses in either profile.
+- No removal of other species, rain or broad insect choruses.
 
-## Reading the report (`reports/<id>_<profile>.json`)
+## Reading the report (`reports/<id>.json`)
 
 `band_edge`, `clipping`, `bird_band`, `species_group`, `hp`/`lp` (`hz`, `why`), `handling`,
 `clicks`, `tones` (`f0`, `bw`, `prom_db`, `in_bird_band`, `cut_db` if cut), `noise_profile`,
@@ -209,6 +198,6 @@ text to paste into eBird media notes or xeno-canto Remarks).
 - An external microphone into a phone's headset input (recorder headphone out → adapter → phone):
   call-mode ceiling near 7.4 kHz, automatic gain, noise gate, and line level overloaded the input
   (float peaks up to +4 dBFS with rounded, soft-limited tops). Detected as a band edge plus
-  clipping; the listen version declips below the edge.
+  clipping; declipped below the edge.
 - The click detector can flag woodpecker taps or bill snaps on a quiet background; check the
-  white marks on the review page and set `listen.declick=0` if needed.
+  white marks on the review page and set `declick=0` if needed.

@@ -87,18 +87,12 @@ def test_analyze_and_clean_cli():
         R = run_cli("analyze", src)
         assert R["bird_band"] and 1500 < R["bird_band"][0] < 3000 and 4000 < R["bird_band"][1] < 7000, R["bird_band"]
         assert 100 <= R["hp"]["hz"] <= R["bird_band"][0] / 1.5    # low-cut stays below the bird
-        for prof in ("archive", "listen"):
-            out = os.path.join(d, f"out_{prof}.wav")
-            rep = os.path.join(d, f"out_{prof}.json")
-            R = run_cli("clean", src, out, "--profile", prof, "--report", rep)
-            y, sr = sf.read(out)
-            assert sr == SR and sf.info(out).subtype == "PCM_16"
-            assert np.isfinite(y).all() and np.abs(y).max() <= 1.0
-            assert R["processing_note"].startswith("Processing:")
-            assert json.load(open(rep))["profile"] == prof
-            if prof == "archive":
-                assert abs(20 * np.log10(np.abs(y).max()) - -3.0) < 1.0     # bird's peak at -3 dBFS
-                assert not any(w in R["processing_note"] for w in ("declip", "click", "band-cut", "high-cut"))
+        out, rep = os.path.join(d, "out.wav"), os.path.join(d, "out.json")
+        R = run_cli("clean", src, out, "--report", rep)
+        y, sr = sf.read(out)
+        assert sr == SR and sf.info(out).subtype == "PCM_16"
+        assert np.isfinite(y).all() and np.abs(y).max() <= 1.0
+        assert R["processing_note"].startswith("Processing:") and json.load(open(rep))["done"] == R["done"]
         assert md5(src) == h0, "the original was modified"
         r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "cleanup.py"), "clean", src, src],
                            capture_output=True, text=True)
@@ -111,7 +105,7 @@ def test_declip_converter_edge():
         src = os.path.join(d, "overloaded.wav")
         truth = overloaded_float(src)
         x, sr = sf.read(src, dtype="float64")
-        R = cleanup.analyze(x, sr, "overloaded", "listen")
+        R = cleanup.analyze(x, sr, "overloaded")
         assert R["clipping"]["kind"] == "over full scale"
         assert R["band_edge"] and R["band_edge"] >= 0.4 * sr, R["band_edge"]
         thr = R["_"]["clip_thr"]
@@ -226,10 +220,10 @@ def test_accept_and_finish():
         sf.write(src, 0.2 * song(12.0) + 0.002 * np.random.default_rng(2).standard_normal(12 * SR), SR, subtype="FLOAT")
         review = [sys.executable, os.path.join(SCRIPTS, "review.py")]
         subprocess.run([*review, "build", out, src, "--jobs", "1"], check=True, capture_output=True)
-        assert abs(sf.info(os.path.join(out, "audio", "01_listen.wav")).duration - 12) < 0.01    # untrimmed preview
+        assert abs(sf.info(os.path.join(out, "audio", "01_proc.wav")).duration - 12) < 0.01    # untrimmed preview
         p = subprocess.Popen([*review, "serve", out, "--port", "8890"], stdout=subprocess.PIPE, text=True)
         url = p.stdout.readline().split()[1].replace("index.html", "feedback")
-        rec = dict(file=os.path.basename(src), version="archive", species="Eurasian Wren", checklist="S1",
+        rec = dict(file=os.path.basename(src), species="Eurasian Wren", checklist="S1",
                    note="", trim=[3.0, 7.5], decision="accept")
         body = json.dumps(dict(recs=[rec, {**rec, "file": "other.wav", "decision": "skip"}]))
         urllib.request.urlopen(urllib.request.Request(url, body.encode()))

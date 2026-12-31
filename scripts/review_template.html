@@ -29,7 +29,6 @@ main{max-width:1500px;margin:0 auto;padding:16px 20px 120px}
 .tags span{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:10px;background:var(--panel2);margin:3px 5px 0 0;color:#cfd4da}
 .tags span.issue{background:#3a2326;color:#ffc2c2}
 .tags span.fix{background:#1d3325;color:#b4ecc2}
-.tags span.arch{background:#1f2b3a;color:#b9d8ff}
 .pair{margin-top:10px}
 .row{display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:center;margin-top:6px}
 .lab{font-size:12px;color:var(--muted);line-height:1.25;cursor:pointer}
@@ -61,7 +60,6 @@ main{max-width:1500px;margin:0 auto;padding:16px 20px 120px}
 .hl.tone{border-top:1px dotted var(--tone)}
 .hl span{position:absolute;right:4px;top:-13px;font-size:10px;color:var(--freq);text-shadow:0 0 3px #000}
 .hl.tone span{color:var(--tone)}
-.same{position:absolute;left:8px;top:6px;padding:2px 8px;border-radius:4px;background:rgba(0,0,0,.6);color:#ddd;font-size:12px;pointer-events:none}
 .bb{position:absolute;left:0;width:4px;background:var(--good);pointer-events:none;opacity:.9}
 .fl{position:absolute;left:7px;font-size:10px;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000;pointer-events:none;transform:translateY(50%)}
 .taxis{position:relative;height:16px;margin-left:102px;font-size:10.5px;color:var(--muted)}
@@ -125,36 +123,28 @@ const $ = (s, el=document) => el.querySelector(s);
 const fmt = s => { s = Math.max(0, s); const m = Math.floor(s/60); return m + ":" + (s - m*60).toFixed(1).padStart(4, "0"); };
 const store = { get(k){ try { return localStorage.getItem(k) || ""; } catch(e){ return ""; } },
                 set(k,v){ try { localStorage.setItem(k, v); } catch(e){} } };
-const KINDS = ["orig", "archive", "listen"];
-const LABEL = {orig: ["Original", "raw file, as recorded"], archive: ["Archive", "for eBird / Macaulay"], listen: ["Listen", "light restoration"]};
-const CHIPS = ["good", "prefer archive", "too much noise reduction", "watery / artifacts", "more noise reduction",
+const KINDS = ["orig", "proc"];
+const LABEL = {orig: ["Original", "raw file, as recorded"], proc: ["Processed", "cleaned, light touch"]};
+const CHIPS = ["good", "too much noise reduction", "watery / artifacts", "more noise reduction",
                "low-cut too high", "high-cut too low", "tone cut hurts the bird", "handling still audible",
                "clicks left", "too quiet", "too loud"];
 
 $("#title").textContent = DATA.title;
 document.title = DATA.title;
 $("#subt").textContent = `Iteration ${DATA.iteration} · ${DATA.recs.length} recordings · built ${DATA.built}`;
-$("#intro").innerHTML = `<b>How to use:</b> <b>Original / Archive / Listen</b> buttons (or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, or a row's
-  label) switch version at the same moment, while playing or paused; the version you hear is outlined, the others dimmed.
-  Click a spectrogram to play that version from that point. <kbd>X</kbd> original ↔ last processed;
-  <kbd>Space</kbd> play/pause; <kbd>←</kbd>/<kbd>→</kbd> 2&nbsp;s.<br>
-  <b>Original</b> = the raw file. All three rows are played and drawn at the <i>same loudness</i>, so you hear only what the
-  cleaning changed, not the volume change. When the archive version only changed the level (and maybe trimmed the ends),
-  its row looks and sounds the same as the original: that is expected, and the row says so.<br>
-  <b>Archive</b> = the upload version for eBird / Macaulay Library: trim handling at the ends, a low-cut only when wind or rumble
-  is strong (up to 500&nbsp;Hz, 1&nbsp;kHz in strong wind, always below the bird), a light 3&nbsp;dB noise reduction only where the
-  background is audible, the bird's peak to −3&nbsp;dBFS (handling thumps don't count and are lowered).
-  <b>Listen</b> = light restoration (declip, clicks, adaptive low- and high-cut, tone cuts, 6&nbsp;dB noise reduction) for
-  listening, talks, or a declared xeno-canto upload. <b>Trim</b>: drag the blue edges on any spectrogram;
+$("#intro").innerHTML = `<b>How to use:</b> <b>Original / Processed</b> buttons (or <kbd>1</kbd> <kbd>2</kbd>, <kbd>X</kbd>, or a row's
+  label) switch version at the same moment, while playing or paused; the version you hear is outlined, the other dimmed.
+  Click a spectrogram to play that version from that point. <kbd>Space</kbd> play/pause; <kbd>←</kbd>/<kbd>→</kbd> 2&nbsp;s.
+  Both rows are played and drawn at the <i>same loudness</i>, so you hear only what the cleaning changed.<br>
+  <b>Trim</b>: drag the blue edges on any spectrogram;
   Play plays the part you keep. For each recording, check the suggested trim, species and
   checklist and <b>Accept</b>, or choose <b>Don't use</b>, or tick chips and comment to have it changed. Then <b>Send feedback</b> (or Copy feedback and paste it in the chat).`;
 
-let lastProc = "listen";
 const cards = [];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 function issues(r){
-  const L = r.listen, out = [];
+  const L = r.proc, out = [];
   if (L.band_edge && L.band_edge < 8000) out.push(["issue", `band-limited: nothing above ${(L.band_edge/1000).toFixed(1)} kHz (phone call mode or codec)`]);
   else if (L.band_edge) out.push(["issue", `band edge ${(L.band_edge/1000).toFixed(1)} kHz`]);
   else out.push(["", "full bandwidth"]);
@@ -167,28 +157,22 @@ function issues(r){
   if (L.clicks_note) out.push(["issue", L.clicks_note]);
   return out;
 }
-function changes(R){   // what a version changed besides level and trimming
-  return (R.done || []).filter(t => !/^(level|trimmed)/.test(t) && !/lowered by up to/.test(t));
-}
 function fixTags(R, cls){ return (R.done || []).map(t => `<span class="${cls}">${t}</span>`).join(""); }
 
 function overlay(spec, r, kind){
-  const R = kind === "orig" ? r.listen : r[kind];
+  const R = r.proc;
   const pct = s => (100 * s / r.dur) + "%";
   const fy = f => (100 * f / r.fmax) + "%";
   if (kind === "orig") {
-    const L = r.listen;
-    for (const [a,b] of L.clip_regions) spec.insertAdjacentHTML("beforeend", `<div class="clip" style="left:${pct(a)};width:calc(${pct(b-a)} + 1px)"></div>`);
-    for (const [a] of L.clicks) spec.insertAdjacentHTML("beforeend", `<div class="click" style="left:${pct(a)}"></div>`);
-    for (const [a,b] of L.handling) spec.insertAdjacentHTML("beforeend", `<div class="duck" style="left:${pct(a)};width:calc(${pct(b-a)} + 1px)"></div>`);
-    for (const [a,b] of L.noise_profile) spec.insertAdjacentHTML("beforeend", `<div class="np" style="left:${pct(a)};width:${pct(b-a)}"></div>`);
-    if (L.bird_band) spec.insertAdjacentHTML("beforeend", `<div class="bb" style="bottom:${fy(L.bird_band[0])};height:calc(${fy(L.bird_band[1])} - ${fy(L.bird_band[0])})"></div>`);
+    for (const [a,b] of R.clip_regions) spec.insertAdjacentHTML("beforeend", `<div class="clip" style="left:${pct(a)};width:calc(${pct(b-a)} + 1px)"></div>`);
+    for (const [a] of R.clicks) spec.insertAdjacentHTML("beforeend", `<div class="click" style="left:${pct(a)}"></div>`);
+    for (const [a,b] of R.handling) spec.insertAdjacentHTML("beforeend", `<div class="duck" style="left:${pct(a)};width:calc(${pct(b-a)} + 1px)"></div>`);
+    for (const [a,b] of R.noise_profile) spec.insertAdjacentHTML("beforeend", `<div class="np" style="left:${pct(a)};width:${pct(b-a)}"></div>`);
+    if (R.bird_band) spec.insertAdjacentHTML("beforeend", `<div class="bb" style="bottom:${fy(R.bird_band[0])};height:calc(${fy(R.bird_band[1])} - ${fy(R.bird_band[0])})"></div>`);
   } else {
-    if (kind === "archive" && !changes(R).length)
-      spec.insertAdjacentHTML("beforeend", `<div class="same">same as the original except the level</div>`);
     if (R.hp.hz) spec.insertAdjacentHTML("beforeend", `<div class="hl" style="bottom:${fy(R.hp.hz)}"><span>low-cut ${R.hp.hz} Hz</span></div>`);
     if (R.lp.hz && R.lp.hz < r.fmax) spec.insertAdjacentHTML("beforeend", `<div class="hl" style="bottom:${fy(R.lp.hz)}"><span>high-cut ${(R.lp.hz/1000).toFixed(1)} kHz</span></div>`);
-    if (kind === "listen") for (const q of R.tones) if (q.f0 < r.fmax)
+    for (const q of R.tones) if (q.f0 < r.fmax)
       spec.insertAdjacentHTML("beforeend", `<div class="hl tone" style="bottom:${fy(q.f0)}"><span>−${q.depth_db.toFixed(0)} dB at ${(q.f0/1000).toFixed(2)} kHz</span></div>`);
   }
   const step = r.fmax <= 4000 ? 1000 : r.fmax <= 10000 ? 2000 : 4000;
@@ -208,8 +192,7 @@ function build(r){
     <div class="ctop"><h2><span class="n">#${r.id}</span>${r.species}</h2>
       <span class="meta">${r.source ? `<b class="src">${r.source}</b> · ` : ""}${r.when} · ${r.where} · ${fmt(r.dur)}</span></div>
     <div class="tags">${tags}</div>
-    <div class="tags"><b class="meta">Archive vs original:</b> ${fixTags(r.archive, "arch")}${r.archive.nr_skipped ? `<span>${r.archive.nr_skipped}</span>` : ""}</div>
-    <div class="tags"><b class="meta">Listen vs original:</b> ${fixTags(r.listen, "fix")}</div>
+    <div class="tags"><b class="meta">Processing:</b> ${fixTags(r.proc, "fix")}</div>
     <div class="pair">
       ${KINDS.map(k => `<div class="row"><div class="lab" data-k="${k}"><b>${LABEL[k][0]}<span class="k">${KINDS.indexOf(k) + 1}</span></b>${LABEL[k][1]}</div>
         <div class="spec" data-k="${k}"><img loading="lazy" alt="${k} spectrogram" src="img/${r.id}_${k}.jpg"></div></div>`).join("")}
@@ -226,7 +209,6 @@ function build(r){
       <label>Species<input class="sp" list="sp${r.id}" placeholder="choose or type"><datalist id="sp${r.id}"></datalist></label>
       ${r.ebird ? `<label>eBird checklist<select class="ck"><option value="">none</option>${r.ebird.day.map(d =>
         `<option value="${d.id}">${d.start}–${d.end} · ${esc(d.loc)} · ${d.species.length} species</option>`).join("")}</select></label>` : ""}
-      <label>Version<select class="ver"><option value="archive">Archive</option><option value="listen">Listen</option></select></label>
       <button class="yes" data-d="accept">✓ Accept</button><button class="no" data-d="skip">Don't use</button>
       <div class="info"></div></div>
     <div class="fb"><div class="chips">${CHIPS.map(t => `<button data-chip="${t}" class="${(saved.tags||[]).includes(t) ? "on" : ""}">${t}</button>`).join("")}</div>
@@ -234,11 +216,11 @@ function build(r){
     <details><summary>Processing notes and settings</summary><pre></pre></details>`;
   const specs = card.querySelectorAll(".spec");
   specs.forEach(sp => overlay(sp, r, sp.dataset.k));
-  $("pre", card).textContent = `Archive: ${r.archive.processing_note}\nListen:  ${r.listen.processing_note}\n\n` +
-    `Listen settings: low-cut ${r.listen.hp.hz} Hz (${r.listen.hp.why}); high-cut ${r.listen.lp.hz || "none"} (${r.listen.lp.why}); ` +
-    `noise profile ${r.listen.noise_profile.map(([a,b]) => a.toFixed(1)+"–"+b.toFixed(1)+" s").join(", ")}` +
-    (r.listen.nr_passes ? `; NR passes ${JSON.stringify(r.listen.nr_passes)}` : "") +
-    `\nAudacity steps: audacity/${r.id}.md · reports: reports/${r.id}_listen.json, reports/${r.id}_archive.json`;
+  $("pre", card).textContent = `${r.proc.processing_note}\n\n` +
+    `Settings: low-cut ${r.proc.hp.hz} Hz (${r.proc.hp.why}); high-cut ${r.proc.lp.hz || "none"} (${r.proc.lp.why}); ` +
+    `noise profile ${r.proc.noise_profile.map(([a,b]) => a.toFixed(1)+"–"+b.toFixed(1)+" s").join(", ")}` +
+    (r.proc.nr_passes ? `; NR passes ${JSON.stringify(r.proc.nr_passes)}` : "") +
+    `\nAudacity steps: audacity/${r.id}.md · reports: reports/${r.id}.json`;
   const ax = $(".taxis", card);
   const st = r.dur > 120 ? 20 : r.dur > 60 ? 10 : r.dur > 20 ? 5 : 2;
   for (let s = 0; s <= r.dur; s += st) ax.insertAdjacentHTML("beforeend", `<span style="left:${100*s/r.dur}%">${fmt(s).replace(/\.0$/, "")}</span>`);
@@ -246,14 +228,13 @@ function build(r){
   ta.value = saved.note || "";
   const c = { r, card, buf: {}, loading: null, specs, ta, tags: new Set(saved.tags || []) };
   // a decision holds for the processing it was made on: a rebuild that changes it asks again
-  const made = r.archive.processing_note + r.listen.processing_note;
-  const E = r.ebird || {day: []}, sp = $(".sp", card), ck = $(".ck", card), ver = $(".ver", card);
+  const made = r.proc.processing_note;
+  const E = r.ebird || {day: []}, sp = $(".sp", card), ck = $(".ck", card);
   sp.value = saved.species || E.species || "";
   if (ck) ck.value = saved.checklist ?? E.checklist;
-  ver.value = saved.version || "archive";
   c.decision = saved.made === made ? saved.decision || "" : "";
-  c.cut = [...(saved.made === made && saved.trim || r.listen.trim)];
-  c.choice = () => ({ decision: c.decision, trim: c.cut, species: sp.value.trim(), checklist: ck ? ck.value : "", version: ver.value });
+  c.cut = [...(saved.made === made && saved.trim || r.proc.trim)];
+  c.choice = () => ({ decision: c.decision, trim: c.cut, species: sp.value.trim(), checklist: ck ? ck.value : "" });
   const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags], made, ...c.choice()}));
   const show = () => {
     const d = E.day.find(d => ck && d.id === ck.value), info = [];
@@ -288,10 +269,10 @@ function build(r){
     });
     for (const ev of ["pointerup", "pointercancel"]) h.addEventListener(ev, () => h.classList.remove("drag"));
   });
-  $('[data-c="reset"]', card).addEventListener("click", () => setCut([...r.listen.trim]));
+  $('[data-c="reset"]', card).addEventListener("click", () => setCut([...r.proc.trim]));
   $('[data-c="all"]', card).addEventListener("click", () => setCut([0, r.dur]));
   showCut();
-  for (const el of [sp, ck, ver]) if (el) el.addEventListener("input", () => { c.decision = ""; save(); show(); });
+  for (const el of [sp, ck]) if (el) el.addEventListener("input", () => { c.decision = ""; save(); show(); });
   card.querySelectorAll("[data-d]").forEach(b => b.addEventListener("click", () => {
     if (b.dataset.d === "accept" && !sp.value.trim()) { toast("Choose the species first"); sp.focus(); return; }
     c.decision = c.decision === b.dataset.d ? "" : b.dataset.d; save(); show(); }));
@@ -345,7 +326,6 @@ async function play(c, k, tOrig, keepState = false){
   ac();
   if (P.c && P.c !== c) { P.pos = now(); stopSrc(0.01); P.playing = false; }
   P.c = c; P.k = k; P.pos = tOrig;
-  if (k !== "orig") lastProc = k;
   mark();
   try { await load(c); }
   catch (e) { toast("Audio could not load: open the page through <code>review.py serve</code>"); return; }
@@ -373,7 +353,7 @@ function resume(){
 function toggle(c){
   if (P.c === c && P.playing) pause();
   else if (P.c === c) resume();
-  else play(c, "listen", c.cut[0]);
+  else play(c, "proc", c.cut[0]);
 }
 function switchTo(c, k){
   if (P.c === c) play(c, k, now(), true);           // same moment, same play/pause state
@@ -408,8 +388,8 @@ document.addEventListener("keydown", e => {
   if (["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName)) return;
   if (!P.c) return;
   if (e.code === "Space") { e.preventDefault(); P.playing ? pause() : resume(); }
-  else if (e.key === "1" || e.key === "2" || e.key === "3") switchTo(P.c, KINDS[+e.key - 1]);
-  else if (e.key === "x" || e.key === "X") switchTo(P.c, P.k === "orig" ? lastProc : "orig");
+  else if (e.key === "1" || e.key === "2") switchTo(P.c, KINDS[+e.key - 1]);
+  else if (e.key === "x" || e.key === "X") switchTo(P.c, P.k === "orig" ? "proc" : "orig");
   else if (e.key === "ArrowRight") { e.preventDefault(); play(P.c, P.k, now() + 2, true); }
   else if (e.key === "ArrowLeft") { e.preventDefault(); play(P.c, P.k, Math.max(0, now() - 2), true); }
 });
@@ -417,13 +397,13 @@ document.addEventListener("keydown", e => {
 function collect(){
   return { iteration: DATA.iteration, built: DATA.built, sent: new Date().toISOString(),
     recs: cards.map(c => ({ id: c.r.id, file: c.r.file, name: c.r.species, ...c.choice(),
-      trim_moved: String(c.cut) !== String(c.r.listen.trim),
+      trim_moved: String(c.cut) !== String(c.r.proc.trim),
       tags: [...c.tags], note: c.ta.value.trim() })) };
 }
 function toast(msg, ms=2800){ const t = $("#toast"); t.innerHTML = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", ms); }
 $("#copyall").addEventListener("click", async () => {
   const fb = collect();
-  const lines = fb.recs.filter(r => r.note || r.tags.length || r.decision).map(r => `#${r.id} ${r.name}: ${[r.decision && `${r.decision} (${[r.species, r.checklist, r.version].filter(Boolean).join(", ")})`, r.tags.join(", "), r.note].filter(Boolean).join(" — ")}`);
+  const lines = fb.recs.filter(r => r.note || r.tags.length || r.decision).map(r => `#${r.id} ${r.name}: ${[r.decision && `${r.decision} (${[r.species, r.checklist].filter(Boolean).join(", ")})`, r.tags.join(", "), r.note].filter(Boolean).join(" — ")}`);
   const text = `Feedback on iteration ${DATA.iteration}:\n` + (lines.length ? lines.join("\n") : "(no notes)");
   let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}

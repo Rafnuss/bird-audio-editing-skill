@@ -47,7 +47,7 @@ Research notes for a Claude Code skill that cleans bird recordings for archiving
   3. De-clip, if the file is 32-bit float or only mildly clipped.
   4. Remove clicks and handling noise in the time domain.
   5. High-pass and any notch filters.
-  6. Optional light noise reduction, listening copy only, with the profile taken after the high-pass.
+  6. Light noise reduction, with the profile taken after the high-pass.
   7. Final trim with buffers.
   8. Peak-normalise each segment last.
 

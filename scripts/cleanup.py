@@ -1,25 +1,19 @@
 #!/usr/bin/env python3
 """Detect and repair common problems in bird field recordings, conservatively.
 
-Two profiles (see references/archive-rules.md for why):
-  archive  upload version (eBird / Macaulay, xeno-canto): trim handling at the ends, a low-cut
-           only when wind/rumble is strong (<= 500 Hz, 1 kHz in strong wind, below the bird),
-           light 3 dB noise reduction only where the background is audible (Macaulay's rules
-           allow none: declared, archive.nr_db=0 turns it off), the bird's peak to -3 dBFS with
-           handling thumps lowered. No notches, no declipping, no click repair.
-  listen   light restoration for listening, talks and (declared) xeno-canto uploads: declipping,
-           click repair, adaptive low-cut 100-500 Hz, high-cut above the bird, band-cuts on steady
-           insect tones, local low-cut on handling bursts, light noise reduction (6 dB), level.
+A light touch, for uploads and listening alike: trim, declipping, click repair, adaptive low-cut
+100-500 Hz (1 kHz in strong wind, always below the bird), high-cut above the bird, band-cuts on
+steady insect tones, local low-cut on handling bursts, light noise reduction (6 dB), level.
 
 Usage (the input file is only read):
   uv run --with numpy --with scipy --with soundfile --with noisereduce \
-      python cleanup.py analyze IN.wav [--species NAME] [--profile listen]
+      python cleanup.py analyze IN.wav [--species NAME]
   uv run --with numpy --with scipy --with soundfile --with noisereduce \
-      python cleanup.py clean IN.wav OUT.wav [--species NAME] [--profile listen|archive]
+      python cleanup.py clean IN.wav OUT.wav [--species NAME]
                           [--set key=value ...] [--report OUT.json]
 
 --species defaults to the file name; species words in it select the low-voiced presets
-(owls, doves, bitterns, ...; see SPECIES_GROUPS). --set overrides any key of PROFILES[profile],
+(owls, doves, bitterns, ...; see SPECIES_GROUPS). --set overrides any key of SETTINGS,
 e.g. --set nr_db=5 --set hp=150 --set notch=0.
 
 Terminology: "low-cut" = high-pass filter (removes what is BELOW the cut-off: rumble, wind,
@@ -38,7 +32,7 @@ from scipy import linalg, ndimage, signal
 # ---------------------------------------------------------------------------------------------
 # Settings. Every key can be overridden with --set key=value (or overrides in review.py).
 # ---------------------------------------------------------------------------------------------
-COMMON = dict(
+SETTINGS = dict(
     # detection
     nfft=2048,               # STFT size for detection (46 ms at 44.1 kHz)
     hop=512,                 # STFT hop for detection
@@ -71,45 +65,26 @@ COMMON = dict(
     # low-cut: when wind/rumble is strong, the cut-off may go higher (still below the bird)
     hp_wind_db=15.0,         # low band (20-150 Hz) this much denser than the bird band = wind ...
     hp_wind_max=1000.0,      # ... then the low-cut may go up to this (never above bird / hp_margin)
-    # noise reduction only where the background is audible next to the bird
-    nr_need_db=99.0,         # apply NR only if events are less than this many dB above background
     # level: set by the bird (handling, clicks excluded); thumps above level_ceil_db are lowered
     level_ceil_db=-1.0,
     bg_max_db=-24.0,         # if the background would sit above this (dBFS RMS) after levelling ...
     bg_max_cut_db=6.0,       # ... lower the target by up to this much
+    target_db=-3.0,          # level of the bird's 99.95th percentile
+    # repair
+    declip=1, declip_frac=0.88, declip_iters=80,
+    declip_force=0,          # 1 = declip above declip_frac x peak even if nothing is detected, or
+                             #     a full-band float file above 0 dBFS shows no converter edge
+    declick=1, handling_fix=1, handling_hp_max=1000.0, notch=1,
+    nr_db=6.0, nr_passes=1,
+    nr_strong_db=9.0, nr_strong_below=15.0,   # bird less than 15 dB over the hiss: 9 dB if clean
+    nr_std=1.5, nr_freq_smooth_hz=300, nr_time_smooth_ms=60,
+    nr_artifact_db=1.5,      # stop (or refuse a 2nd pass) when background "graininess" grows more
+    hp="auto",               # "auto", a number in Hz, or 0 for none
+    hp_min=100.0, hp_max=500.0, hp_default=250.0, hp_order=2,  # 2 -> 24 dB/octave
+    hp_margin=1.5,           # cut-off at least this factor below the bird's lowest frequency
+    lp="auto",               # "auto", a number in Hz, or 0 for none
+    lp_margin=1.25, lp_min=8000.0, lp_edge_min=7000.0,   # never lower: a high-cut near the song dulls its harmonics
 )
-
-PROFILES = {
-    "archive": dict(
-        COMMON,
-        declip=0, declick=0, handling_fix=0, notch=0,
-        nr_db=3.0, nr_passes=1, nr_need_db=25.0,   # light, and only where the background is audible
-        nr_std=1.5, nr_freq_smooth_hz=300, nr_time_smooth_ms=60, nr_artifact_db=1.5,
-        hp="auto",            # "auto", a number in Hz, or 0 for none
-        hp_need_db=10.0,      # low-cut only if the band below the bird is this much above the bird band
-        hp_min=100.0, hp_max=500.0, hp_default=0.0, hp_order=2,   # 2 -> 24 dB/octave
-        lp=0,                 # never high-cut an archive file
-        target_db=-3.0, target="peak", limiter=0,
-    ),
-    "listen": dict(
-        COMMON,
-        declip=1, declip_frac=0.88, declip_iters=80,
-        declip_force=0,       # 1 = declip above declip_frac x peak even if nothing is detected, or
-                              #     a full-band float file above 0 dBFS shows no converter edge
-        declick=1, handling_fix=1, notch=1, nr_db=6.0, nr_passes=1,
-        nr_strong_db=9.0, nr_strong_below=15.0,   # bird less than 15 dB over the hiss: 9 dB if clean
-        nr_std=1.5, nr_freq_smooth_hz=300, nr_time_smooth_ms=60,
-        nr_artifact_db=1.5,   # stop (or refuse a 2nd pass) when background "graininess" grows more
-        hp="auto", hp_need_db=-99.0,
-        hp_min=100.0, hp_max=500.0, hp_default=250.0, hp_order=2,  # 2 -> 24 dB/octave
-        hp_margin=1.5,        # cut-off at least this factor below the bird's lowest frequency
-        lp="auto",            # "auto", a number in Hz, or 0 for none
-        lp_margin=1.25, lp_min=8000.0, lp_edge_min=7000.0,   # never lower: a high-cut near the song dulls its harmonics
-        handling_hp_max=1000.0,
-        target_db=-3.0, target="q99.95", limiter=1,
-    ),
-}
-PROFILES["archive"]["hp_margin"] = 1.5
 
 # Low-voiced groups: the low-cut never goes above `cap` Hz for them, and the handling detector
 # looks below `lf_top` Hz only. Matched (case-insensitive) against --species or the file name.
@@ -376,14 +351,14 @@ def quiet_stretches(P, f, t, valid, lo, hi, sr, hop, p):
     return sorted(out)
 
 
-def analyze(x, sr, species=None, profile="listen", overrides=None):
+def analyze(x, sr, species=None, overrides=None):
     """Return a report dict (JSON-safe) plus private arrays under key '_'."""
-    p = dict(PROFILES[profile])
+    p = dict(SETTINGS)
     p.update(overrides or {})
     mono = x.mean(1) if x.ndim > 1 else x
     mono = mono - mono.mean()
     dur = len(mono) / sr
-    R = dict(profile=profile, sr=sr, dur=round(dur, 3), channels=1 if x.ndim == 1 else x.shape[1])
+    R = dict(sr=sr, dur=round(dur, 3), channels=1 if x.ndim == 1 else x.shape[1])
     grp = species_group(species)
     R["species"] = species
     R["species_group"] = grp["label"] if grp else None
@@ -478,14 +453,6 @@ def analyze(x, sr, species=None, profile="listen", overrides=None):
             hp = min(cap, p["hp_default"])
             why = "bird band not measurable: default"
         hp = max(p["hp_min"], hp) if hp > 0 else 0.0
-        if hp and p["hp_need_db"] > -90:
-            # archive: only when the band below the bird is loud relative to the bird band
-            below = db(bandsum(P, f, 20, hp)[~dead].mean() / max(hp - 20, 1))
-            above = db(bandsum(P, f, lo or 1000, hi or min(top, 10000))[~dead].mean()
-                       / max((hi or min(top, 10000)) - (lo or 1000), 1))
-            R["lowfreq_excess_db"] = round(float(below - above), 1)
-            if below - above < p["hp_need_db"]:
-                hp, why = 0.0, "no strong low-frequency noise: no low-cut needed"
     hp = float(round(float(hp) / 10) * 10) if hp else 0.0
     R["hp"] = dict(hz=hp, order=p["hp_order"], slope_db_oct=12 * p["hp_order"], why=why)
 
@@ -803,10 +770,7 @@ def clean(x, sr, R):
             y = quiet_noise(y, sr, a, b)
             if c == 0:
                 done.append(f"noise at {a:.1f} s lowered to the background level")
-        need = R.get("event_bg_db") is None or R["event_bg_db"] < p["nr_need_db"]
-        if c == 0 and p.get("nr_db", 0) > 0 and not need:
-            R["nr_skipped"] = f"background {R['event_bg_db']:.0f} dB below the bird: no noise reduction needed"
-        if p.get("nr_db", 0) > 0 and need and R["noise_profile"]:
+        if p.get("nr_db", 0) > 0 and R["noise_profile"]:
             lo_n, hi_n = (R["hp"]["hz"] or 100), (R["lp"]["hz"] or edge or 0.45 * sr)
             bg = R["_"]["bg"]
             passes = []
@@ -871,7 +835,7 @@ def clean(x, sr, R):
     if notbird.all() or (~notbird).sum() < sr * 0.2:
         notbird[:] = False
     ab = a[~notbird]
-    ref = np.percentile(ab, 99.95) if p["target"] == "q99.95" else ab.max()
+    ref = np.percentile(ab, 99.95)
     target = p["target_db"]
     gain = 10 ** (target / 20) / max(ref, 1e-12)
     # loud background: do not push it above bg_max_db (lower the target by at most bg_max_cut_db)
@@ -907,15 +871,11 @@ def clean(x, sr, R):
         Y *= 10 ** (-env / 20)[:, None]
         tamed = len(runs(over))
         R["tamed_max_db"] = round(float(need_db.max()), 1)
-    if p.get("limiter"):
-        Y = soft_limit(Y)
-    elif np.abs(Y).max() > 1:
-        Y /= np.abs(Y).max() / 10 ** (-0.1 / 20)
+    Y = soft_limit(Y)
     R["gain_db"] = round(20 * np.log10(gain), 1)
     pk = 20 * np.log10(np.abs(Y).max() + 1e-12)
-    what = "bird's peak" if p["target"] == "peak" else "bird's 99.95th percentile"
     excl = " (handling and clicks excluded)" if notbird.any() else ""
-    done.append(f"level: {what}{excl} to {target:.0f} dBFS ({R['gain_db']:+.1f} dB, peak {pk:.1f} dBFS)")
+    done.append(f"level: bird's 99.95th percentile{excl} to {target:.0f} dBFS ({R['gain_db']:+.1f} dB, peak {pk:.1f} dBFS)")
     if done_bg:
         done[-1] += f"; {done_bg}"
     if tamed:
@@ -950,10 +910,10 @@ def parse_set(items):
     return out
 
 
-def run(inp, out=None, species=None, profile="listen", overrides=None, report=None, subtype=None):
+def run(inp, out=None, species=None, overrides=None, report=None, subtype=None):
     x, sr = sf.read(inp, dtype="float64", always_2d=False)
     species = species or os.path.splitext(os.path.basename(inp))[0]
-    R = analyze(x, sr, species, profile, overrides)
+    R = analyze(x, sr, species, overrides)
     R["file"] = os.path.basename(inp)
     if out:
         y, R = clean(x, sr, R)
@@ -975,14 +935,13 @@ def main(argv=None):
     ap.add_argument("inp")
     ap.add_argument("out", nargs="?")
     ap.add_argument("--species")
-    ap.add_argument("--profile", default="listen", choices=sorted(PROFILES))
     ap.add_argument("--set", action="append", metavar="KEY=VALUE")
     ap.add_argument("--report")
     ap.add_argument("--subtype", help="output WAV subtype, default = same as input (e.g. FLOAT, PCM_24)")
     a = ap.parse_args(argv)
     if a.cmd == "clean" and not a.out:
         ap.error("clean needs an output path")
-    R = run(a.inp, a.out if a.cmd == "clean" else None, a.species, a.profile, parse_set(a.set),
+    R = run(a.inp, a.out if a.cmd == "clean" else None, a.species, parse_set(a.set),
             a.report, a.subtype)
     json.dump(public(R), sys.stdout, indent=1, default=float)
     print()
