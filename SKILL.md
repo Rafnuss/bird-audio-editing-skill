@@ -1,6 +1,6 @@
 ---
 name: bird-audio-editing
-description: Edit bird sound recordings (WAV, typically made with a phone) conservatively and review the result by ear. Use when asked to clean, denoise, filter, edit, "improve" or "make nicer" bird sound or audio recordings; to remove hiss, rumble, wind, handling noise, clicks, clipping or insect/cricket tones; to set a low-cut (high-pass, the "100–500 Hz filter") or high-cut (low-pass); to prepare recordings for eBird / Macaulay Library or xeno-canto upload or check what processing they allow; to compare original and processed versions with spectrograms; to diagnose a recording from its spectrograms (phone AGC, wind, handling, call-mode band limit, clipping); or to get Audacity steps, macros or live Audacity control for bird audio.
+description: Edit bird sound recordings (WAV, typically made with a phone) conservatively and review the result by ear. Use when asked to import Merlin recordings from an Android phone; to clean, denoise, filter, edit, "improve" or "make nicer" bird sound or audio recordings; to remove hiss, rumble, wind, handling noise, clicks, clipping or insect/cricket tones; to set a low-cut (high-pass, the "100–500 Hz filter") or high-cut (low-pass); to prepare recordings for eBird / Macaulay Library or xeno-canto upload or check what processing they allow; to compare original and processed versions with spectrograms; to diagnose a recording from its spectrograms (phone AGC, wind, handling, call-mode band limit, clipping); or to get Audacity steps, macros or live Audacity control for bird audio.
 ---
 
 # Bird audio editing
@@ -56,6 +56,23 @@ People often call the 100–500 Hz rumble filter a "low-pass"; it is a low-cut. 
 low-pass**: removes everything above (hiss, insects above the bird). **band-cut / notch =
 band-stop**: one narrow band (a steady cricket or engine tone). Write "low-cut (high-pass)" and
 "high-cut (low-pass)" so nobody has to guess.
+
+## Import from the phone
+Merlin on Android saves its recordings in `Music/Merlin`. Name them with the species in Merlin
+first: the species is read from the file name.
+
+1. `python3 $S/scripts/import_phone.py copy DEST` copies the recordings DEST does not hold yet and
+   checks each copy against the phone (SHA-256).
+2. `python3 $S/scripts/import_phone.py delete DEST` lists the recordings with an identical copy in
+   DEST, and their size. **Show the user the number, size and list, say that deleting is permanent
+   and that the copy in DEST will be the only one, and ask.** Ask at every import: an earlier yes
+   does not count.
+3. Only after a yes: the same command with `--yes`.
+
+It needs `adb` (`brew install --cask android-platform-tools`) and USB debugging: on the phone,
+Settings > About phone > tap *Build number* seven times, then System > Developer options > *USB
+debugging*, and accept the computer when the phone asks. DEST is the source folder of the workflow
+below: never process into it.
 
 ## Workflow
 `S` = this skill's folder (`~/.claude/skills/bird-audio-editing`). Python runs through uv:

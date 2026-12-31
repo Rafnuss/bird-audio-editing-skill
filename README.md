@@ -66,12 +66,14 @@ or clone anywhere and symlink the folder to `~/.claude/skills/bird-audio-editing
 Requirements: Python 3.10+ and [uv](https://docs.astral.sh/uv/). The scripts run with
 `uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib python …`,
 so there is nothing to install by hand. `review.py serve` and `audacity.py` need only the
-standard library. Audacity 3.7 is optional.
+standard library. `import_phone.py` also needs `adb`. Audacity 3.7 is optional.
 
 ## Using the scripts directly
 
 ```bash
 PY="uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib python"
+python3 scripts/import_phone.py copy sounds/                # new Merlin recordings from an Android phone (adb)
+python3 scripts/import_phone.py delete sounds/              # list what can be deleted there; --yes deletes
 $PY scripts/cleanup.py analyze IN.wav                       # what it detects, as JSON
 $PY scripts/cleanup.py clean IN.wav OUT.wav --profile listen --set nr_db=5 --report OUT.json
 $PY scripts/review.py build review-1 sounds/*.wav --jobs 6  # both versions + review page
@@ -85,6 +87,7 @@ python3 scripts/by_checklist.py checklists.csv review-1/processed/listen by-chec
 
 ```
 SKILL.md                      instructions Claude follows
+scripts/import_phone.py       copy Merlin recordings from an Android phone, verify, free the space
 scripts/cleanup.py            detection and repair (archive and listen profiles)
 scripts/review.py             batch build of both versions + the A/B review page, feedback server
 scripts/review_template.html  the review page

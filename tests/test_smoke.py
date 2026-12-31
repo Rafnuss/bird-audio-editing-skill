@@ -174,6 +174,45 @@ def test_by_checklist():
         assert os.listdir(src)                                    # copied, not moved
 
 
+def test_import_phone():
+    """New recordings are copied and verified; only those with an identical copy are deleted."""
+    with tempfile.TemporaryDirectory() as d:
+        phone, dest, bin_ = (os.path.join(d, n) for n in ("phone", "dest", "bin"))
+        for p in (phone, dest, bin_):
+            os.makedirs(p)
+        # a stand-in for adb: runs the shell commands on a local folder; "bad" files arrive damaged
+        with open(os.path.join(bin_, "adb"), "w") as fh:
+            fh.write(f"""#!/bin/sh
+if [ "$1" = shell ]; then exec sh -c "$(printf %s "$2" | sed 's|/sdcard/Music/Merlin|{phone}|g')"; fi
+cp -p "$(printf %s "$3" | sed 's|/sdcard/Music/Merlin|{phone}|')" "$4"
+case "$3" in *bad*) echo x >> "$4";; esac
+""")
+        os.chmod(os.path.join(bin_, "adb"), 0o755)
+        wren, owl = "2026-03-01 0712 Mar 1 • (46,948, 7,447) wren's $(x).wav", "2026-03-01 0930 owl.wav"
+        for name in (wren, owl, "bad.wav", "taken.wav", ".pending-1.wav"):
+            with open(os.path.join(phone, name), "w") as fh:
+                fh.write(name)
+        with open(os.path.join(dest, "taken.wav"), "w") as fh:
+            fh.write("another recording")
+
+        def run(*args):
+            r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "import_phone.py"), *args],
+                               capture_output=True, text=True,
+                               env={**os.environ, "PATH": bin_ + os.pathsep + os.environ["PATH"]})
+            assert not r.stderr, r.stderr
+            return r.returncode, r.stdout
+
+        code, out = run("copy", dest)
+        assert code == 1 and "2 copied, 0 already" in out and "2 not copied" in out
+        assert sorted(os.listdir(dest)) == sorted([wren, owl, "taken.wav"])
+        os.rename(os.path.join(dest, owl), os.path.join(dest, "tawny owl.wav"))
+        assert "0 copied, 2 already" in run("copy", dest)[1]     # renamed here, not copied again
+        assert "2 recordings" in run("delete", dest)[1]
+        assert len(os.listdir(phone)) == 5                       # listing deletes nothing
+        run("delete", dest, "--yes")
+        assert sorted(os.listdir(phone)) == [".pending-1.wav", "bad.wav", "taken.wav"]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
