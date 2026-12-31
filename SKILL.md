@@ -86,7 +86,11 @@ below: never process into it.
 2. **Look first** (optional, for one or two files): `$PY $S/scripts/cleanup.py analyze FILE.wav`.
    Tell the user what it found in plain words: band edge (chain limit), clipping, bird band,
    handling bursts, clicks, steady tones, proposed low-cut and high-cut.
-3. **Build the review**: `$PY $S/scripts/review.py build OUT FILE... --jobs 6 [--title "…"]`
+   For recordings that go to eBird, fetch the user's public checklists of those days first:
+   `python3 $S/scripts/ebird_checklists.py "NAME ON EBIRD" REGION OUT/ebird FILE...` (region code
+   such as KE or CH-BE; key in `EBIRD_API_KEY`).
+3. **Build the review**: `$PY $S/scripts/review.py build OUT FILE... --jobs 6 [--title "…"]
+   [--checklists OUT/ebird]`
    (5–20 s per file). Writes `processed/{archive,listen}/`, `reports/`, `audacity/`,
    `notes.csv` and `index.html` (layout in the script's docstring).
 4. **Show it.** Serve with `python3 $S/scripts/review.py serve OUT --port 8791` (standard library
@@ -96,13 +100,18 @@ below: never process into it.
    same loudness (keys 1/2/3 switch at the same moment, X toggles), with overlays for trim,
    clipping (red), clicks (white), handling (yellow), noise profile (green), bird band and filter
    lines.
-5. **Read `OUT/feedback.json`** (per recording: `id`, `file`, `tags` = the chips ticked, `note`)
+   Each card suggests a species (from the file name) and, with `--checklists`, the checklist running
+   at that time; the user corrects them, picks the version, and clicks **Accept** or **Don't use**.
+5. **Read `OUT/feedback.json`** (per recording: `id`, `file`, `decision` = accept, skip or empty,
+   `species`, `checklist`, `version`, `tags` = the chips ticked, `note`)
    and turn it into `overrides.json` (table below). Explain each change in one line. If the user
    pastes copied feedback in the chat instead, use that.
 6. **Rebuild** with `--overrides overrides.json --iteration 2` into the same OUT, serve again.
-   Repeat until the user is happy. Keep `overrides.json` with the outputs: it is the record of
+   Decisions are kept for recordings whose processing did not change; the others are asked again.
+   Repeat until every recording is decided. Keep `overrides.json` with the outputs: it is the record of
    the manual decisions.
-7. **Deliver** `processed/archive/` and `processed/listen/` and the processing notes. Say which
+7. **Deliver** the recordings in `OUT/accepted.csv` (file, version, species, checklist, processing
+   note, comment), or `processed/archive/` and `processed/listen/` when there were no decisions. Say which
    version goes where (table at the top).
 
 ### Feedback → overrides

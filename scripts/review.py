@@ -4,11 +4,14 @@
 Usage:
   uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib \
       python review.py build OUTDIR FILE [FILE ...] [--overrides overrides.json] [--iteration N]
-                                                    [--title TEXT] [--jobs 6]
+                                                    [--title TEXT] [--jobs 6] [--checklists DIR]
+      # DIR: checklists.csv and observations.csv from ebird_checklists.py; the page then suggests
+      # a species and checklist for each recording
   python3 review.py serve OUTDIR [--port 8791]
       # serves OUTDIR on 127.0.0.1 (next free port if busy; the URL is printed), waits for
       # "Send feedback", writes OUTDIR/feedback.json
-      # (+ feedback-<timestamp>.json) and exits 0. Standard library only.
+      # (+ feedback-<timestamp>.json) and accepted.csv (the recordings accepted: file, version,
+      # species, checklist, processing note) and exits 0. Standard library only.
 
 OUTDIR gets (the input files are only read):
   index.html                    the review page (open through `serve`: playback needs http)
@@ -177,7 +180,7 @@ def work(args):
     return info
 
 
-def build(out, files, ov=None, iteration=1, title=None, jobs=6):
+def build(out, files, ov=None, iteration=1, title=None, jobs=6, checklists=None):
     for d in ("audio", "img", "reports", "audacity", "processed/archive", "processed/listen"):
         os.makedirs(os.path.join(out, d), exist_ok=True)
     todo = []
@@ -188,6 +191,12 @@ def build(out, files, ov=None, iteration=1, title=None, jobs=6):
         todo.append((i, p, ov, out))
     with ProcessPoolExecutor(max_workers=max(1, jobs)) as ex:
         recs = list(ex.map(work, todo))
+    if checklists:
+        sys.path.insert(0, HERE)
+        import ebird_checklists as eb
+        lists = eb.load(checklists)
+        for r in recs:
+            r["ebird"] = eb.suggest(r["file"], r["species"], lists)
     with open(os.path.join(out, "notes.csv"), "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["file", "profile", "processing_note"])
@@ -221,11 +230,17 @@ def serve(out, port):
             for name in ("feedback.json", f"feedback-{stamp}.json"):
                 with open(os.path.join(out, name), "w") as fh:
                     json.dump(fb, fh, indent=1, ensure_ascii=False)
+            with open(os.path.join(out, "accepted.csv"), "w", newline="", encoding="utf-8") as fh:
+                w = csv.writer(fh)
+                w.writerow(["file", "version", "species", "checklist", "processing_note", "comment"])
+                w.writerows([f"processed/{r['version']}/{r['file']}", r["version"], r["species"], r["checklist"],
+                             r["processing_note"], r["note"]]
+                            for r in fb.get("recs", []) if r.get("decision") == "accept")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(b'{"ok":true}')
-            n = sum(1 for r in fb.get("recs", []) if r.get("note") or r.get("tags"))
+            n = sum(1 for r in fb.get("recs", []) if r.get("note") or r.get("tags") or r.get("decision"))
             print(f"FEEDBACK {n} recording(s) -> {os.path.join(out, 'feedback.json')}", flush=True)
             threading.Thread(target=httpd.shutdown, daemon=True).start()
 
@@ -252,7 +267,7 @@ def main(argv):
     if argv[0] == "serve":
         serve(out, int(opt("--port", 8791)))
         return 0
-    flags = {"--overrides", "--iteration", "--title", "--jobs"}
+    flags = {"--overrides", "--iteration", "--title", "--jobs", "--checklists"}
     files, skip = [], False
     for a in argv[2:]:
         if skip:
@@ -269,7 +284,8 @@ def main(argv):
     if opt("--overrides"):
         with open(opt("--overrides")) as fh:
             ov = json.load(fh)
-    build(out, files, ov, int(opt("--iteration", 1)), opt("--title"), int(opt("--jobs", 6)))
+    build(out, files, ov, int(opt("--iteration", 1)), opt("--title"), int(opt("--jobs", 6)),
+          opt("--checklists"))
     return 0
 
 

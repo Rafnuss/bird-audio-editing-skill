@@ -45,7 +45,9 @@ bitterns, nightjars, …) are recognised from the file name and keep a lower low
 
 A local page shows the original and both versions as spectrograms, plays them at the same
 loudness and switches between them at the same moment (keys 1/2/3), with marks for everything
-that was detected. Feedback chips and notes go back to Claude, which turns them into per-file
+that was detected. Each recording comes with a suggested species and eBird checklist (your public
+checklists, matched by time) to correct, accept or leave out; accepted recordings are listed in
+`accepted.csv`. Feedback chips and notes go back to Claude, which turns them into per-file
 settings (`overrides.json`) and rebuilds.
 
 ## Audacity
@@ -77,6 +79,7 @@ python3 scripts/import_phone.py delete sounds/              # list what can be d
 $PY scripts/cleanup.py analyze IN.wav                       # what it detects, as JSON
 $PY scripts/cleanup.py clean IN.wav OUT.wav --profile listen --set nr_db=5 --report OUT.json
 $PY scripts/review.py build review-1 sounds/*.wav --jobs 6  # both versions + review page
+python3 scripts/ebird_checklists.py "Your Name" KE review-1/ebird sounds/*.wav   # then build with --checklists review-1/ebird
 python3 scripts/review.py serve review-1 --port 8791        # open the printed URL
 python3 scripts/audacity.py recipe review-1/reports/01_listen.json review-1/reports/01_archive.json
 $PY scripts/recover_crops.py crops/ originals/ recovered/   # 16-bit crops -> float, peaks restored
@@ -91,6 +94,7 @@ scripts/import_phone.py       copy Merlin recordings from an Android phone, veri
 scripts/cleanup.py            detection and repair (archive and listen profiles)
 scripts/review.py             batch build of both versions + the A/B review page, feedback server
 scripts/review_template.html  the review page
+scripts/ebird_checklists.py   fetch your eBird checklists and suggest checklist and species
 scripts/audacity.py           Audacity recipe, macro and mod-script-pipe control (standard library only)
 scripts/recover_crops.py      recover crops exported at 16-bit from 32-bit float originals
 scripts/by_checklist.py       sort processed files into one folder per eBird checklist

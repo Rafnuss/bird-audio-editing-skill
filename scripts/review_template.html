@@ -68,6 +68,17 @@ button{background:#2a3038;color:var(--text);border:1px solid #3b424c;border-radi
 button:hover{background:#323a44}
 button.on{background:var(--accent);border-color:var(--accent);color:#06121c}
 .time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12.5px;min-width:150px}
+.dec{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:12px 0 0 102px;padding:10px 12px;background:var(--panel2);border-radius:8px}
+.dec label{font-size:12px;color:var(--muted);display:block}
+.dec input,.dec select{display:block;margin-top:3px;height:30px;background:#13161a;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit;font-size:13px}
+.dec .sp{width:230px}.dec .ck{width:400px;max-width:100%}
+.dec .info{flex-basis:100%;font-size:12.5px;color:var(--muted)}
+.dec .info b{color:var(--warn);font-weight:500}
+.dec a{color:var(--accent)}
+.card.accept{border-left:4px solid var(--good)}
+.card.skip{border-left:4px solid var(--bad)}
+.dec .yes.on{background:var(--good);border-color:var(--good)}
+.dec .no.on{background:var(--bad);border-color:var(--bad)}
 .fb{margin:10px 0 0 102px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
 .chips button{font-size:12px;padding:2px 9px;border-radius:12px}
@@ -76,7 +87,7 @@ textarea:focus{outline:1px solid #3d5a73}
 details{margin:8px 0 0 102px;color:var(--muted);font-size:12.5px}
 details pre{white-space:pre-wrap;background:#13161a;border:1px solid var(--line);border-radius:6px;padding:8px;color:#cfd4da;font-size:12px}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2a3038;border:1px solid #3b424c;padding:8px 14px;border-radius:8px;display:none;z-index:30;max-width:80vw}
-@media (max-width:700px){.row{grid-template-columns:1fr}.taxis,.ctl,.fb,details{margin-left:0}}
+@media (max-width:700px){.row{grid-template-columns:1fr}.taxis,.ctl,.dec,.fb,details{margin-left:0}}
 </style>
 </head>
 <body>
@@ -94,6 +105,7 @@ details pre{white-space:pre-wrap;background:#13161a;border:1px solid var(--line)
       <span><i style="border-top:2px dashed var(--freq);height:0"></i>filters</span>
       <span><i style="border-top:2px dotted var(--tone);height:0"></i>tone cut</span>
     </div>
+    <span class="sub" id="count"></span>
     <button id="copyall" title="Copy every note, to paste into the chat">Copy feedback</button>
     <button id="send" class="on" title="Save feedback.json for Claude (needs review.py serve)">Send feedback</button>
   </div>
@@ -129,10 +141,12 @@ $("#intro").innerHTML = `<b>How to use:</b> <b>Original / Archive / Listen</b> b
   is strong (up to 500&nbsp;Hz, 1&nbsp;kHz in strong wind, always below the bird), a light 3&nbsp;dB noise reduction only where the
   background is audible, the bird's peak to −3&nbsp;dBFS (handling thumps don't count and are lowered).
   <b>Listen</b> = light restoration (declip, clicks, adaptive low- and high-cut, tone cuts, 6&nbsp;dB noise reduction) for
-  listening, talks, or a declared xeno-canto upload. Tick chips or write notes, then <b>Send feedback</b> (or Copy feedback and paste it in the chat).`;
+  listening, talks, or a declared xeno-canto upload. For each recording, check the suggested species and
+  checklist and <b>Accept</b>, or choose <b>Don't use</b>, or tick chips and comment to have it changed. Then <b>Send feedback</b> (or Copy feedback and paste it in the chat).`;
 
 let lastProc = "listen";
 const cards = [];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 function issues(r){
   const L = r.listen, out = [];
@@ -203,6 +217,13 @@ function build(r){
       <span class="time">–</span>
       <span class="meta" title="${r.file}">${r.file.length > 80 ? r.file.slice(0, 80) + "…" : r.file}</span>
     </div>
+    <div class="dec">
+      <label>Species<input class="sp" list="sp${r.id}" placeholder="choose or type"><datalist id="sp${r.id}"></datalist></label>
+      ${r.ebird ? `<label>eBird checklist<select class="ck"><option value="">none</option>${r.ebird.day.map(d =>
+        `<option value="${d.id}">${d.start}–${d.end} · ${esc(d.loc)} · ${d.species.length} species</option>`).join("")}</select></label>` : ""}
+      <label>Version<select class="ver"><option value="archive">Archive</option><option value="listen">Listen</option></select></label>
+      <button class="yes" data-d="accept">✓ Accept</button><button class="no" data-d="skip">Don't use</button>
+      <div class="info"></div></div>
     <div class="fb"><div class="chips">${CHIPS.map(t => `<button data-chip="${t}" class="${(saved.tags||[]).includes(t) ? "on" : ""}">${t}</button>`).join("")}</div>
       <textarea placeholder="Feedback on #${r.id} ${r.species} (times help: 'thump at 0:12 still there')"></textarea></div>
     <details><summary>Processing notes and settings</summary><pre></pre></details>`;
@@ -219,11 +240,37 @@ function build(r){
   const ta = $("textarea", card);
   ta.value = saved.note || "";
   const c = { r, card, buf: {}, loading: null, specs, ta, tags: new Set(saved.tags || []) };
-  const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags]}));
+  // a decision holds for the processing it was made on: a rebuild that changes it asks again
+  const made = r.archive.processing_note + r.listen.processing_note;
+  const E = r.ebird || {day: []}, sp = $(".sp", card), ck = $(".ck", card), ver = $(".ver", card);
+  sp.value = saved.species ?? E.species ?? "";
+  if (ck) ck.value = saved.checklist ?? E.checklist;
+  ver.value = saved.version || "archive";
+  c.decision = saved.made === made ? saved.decision || "" : "";
+  c.choice = () => ({ decision: c.decision, species: sp.value.trim(), checklist: ck ? ck.value : "", version: ver.value });
+  const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags], made, ...c.choice()}));
+  const show = () => {
+    const d = E.day.find(d => ck && d.id === ck.value), info = [];
+    $("datalist", card).innerHTML = (d ? d.species : []).map(s => `<option value="${esc(s)}">`).join("");
+    if (d) info.push(`<a href="https://ebird.org/checklist/${d.id}" target="_blank">${d.id}</a>` + (d.id === E.checklist ? ` ${E.why}` : ""));
+    else if (ck) info.push(E.checklist ? "no checklist chosen" : E.why);
+    if (!sp.value && E.matches && E.matches.length > 1) info.push(`<b>name fits several: ${E.matches.map(esc).join(", ")}</b>`);
+    else if (d && sp.value && !d.species.includes(sp.value.trim())) info.push("<b>species not on this checklist</b>");
+    else if (d && !sp.value) info.push("<b>no species suggestion: choose one</b>");
+    $(".info", card).innerHTML = info.join(" · ");
+    card.classList.toggle("accept", c.decision === "accept"); card.classList.toggle("skip", c.decision === "skip");
+    card.querySelectorAll("[data-d]").forEach(b => b.classList.toggle("on", b.dataset.d === c.decision));
+    $("#count").textContent = `${cards.filter(c => c.decision).length} of ${DATA.recs.length} decided`;
+  };
+  for (const el of [sp, ck, ver]) if (el) el.addEventListener("input", () => { c.decision = ""; save(); show(); });
+  card.querySelectorAll("[data-d]").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.d === "accept" && !sp.value.trim()) { toast("Choose the species first"); sp.focus(); return; }
+    c.decision = c.decision === b.dataset.d ? "" : b.dataset.d; save(); show(); }));
   ta.addEventListener("input", save);
   card.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => {
     const t = b.dataset.chip; c.tags.has(t) ? c.tags.delete(t) : c.tags.add(t); b.classList.toggle("on", c.tags.has(t)); save(); }));
   cards.push(c);
+  show();
   specs.forEach(sp => sp.addEventListener("click", e => {
     const rect = sp.getBoundingClientRect();
     play(c, sp.dataset.k, r.dur * (e.clientX - rect.left) / rect.width);
@@ -329,7 +376,7 @@ function tick(){
 }
 
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "TEXTAREA") return;
+  if (["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName)) return;
   if (!P.c) return;
   if (e.code === "Space") { e.preventDefault(); P.playing ? pause() : resume(); }
   else if (e.key === "1" || e.key === "2" || e.key === "3") switchTo(P.c, KINDS[+e.key - 1]);
@@ -340,13 +387,14 @@ document.addEventListener("keydown", e => {
 
 function collect(){
   return { iteration: DATA.iteration, built: DATA.built, sent: new Date().toISOString(),
-    recs: cards.map(c => ({ id: c.r.id, file: c.r.file, species: c.r.species,
+    recs: cards.map(c => ({ id: c.r.id, file: c.r.file, name: c.r.species, ...c.choice(),
+      processing_note: c.r[c.choice().version].processing_note,
       tags: [...c.tags], note: c.ta.value.trim() })) };
 }
 function toast(msg, ms=2800){ const t = $("#toast"); t.innerHTML = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", ms); }
 $("#copyall").addEventListener("click", async () => {
   const fb = collect();
-  const lines = fb.recs.filter(r => r.note || r.tags.length).map(r => `#${r.id} ${r.species}: ${[r.tags.join(", "), r.note].filter(Boolean).join(" — ")}`);
+  const lines = fb.recs.filter(r => r.note || r.tags.length || r.decision).map(r => `#${r.id} ${r.name}: ${[r.decision && `${r.decision} (${[r.species, r.checklist, r.version].filter(Boolean).join(", ")})`, r.tags.join(", "), r.note].filter(Boolean).join(" — ")}`);
   const text = `Feedback on iteration ${DATA.iteration}:\n` + (lines.length ? lines.join("\n") : "(no notes)");
   let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}

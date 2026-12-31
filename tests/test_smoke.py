@@ -174,6 +174,45 @@ def test_by_checklist():
         assert os.listdir(src)                                    # copied, not moved
 
 
+def test_suggest_checklist():
+    """The checklist running at the time wins, then the species on it that fits the file name."""
+    import ebird_checklists as eb
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "checklists.csv"), "w") as fh:
+            fh.write("subId,isoObsDate,durationHrs,locName,latitude,longitude\nS1,2026-03-01 06:00,3,A,0,0\n"
+                     "S2,2026-03-01 07:00,0.5,B,0,0\nS3,2026-03-01 12:00,1,C,0,0\n")
+        with open(os.path.join(d, "observations.csv"), "w") as fh:
+            fh.write("subId,commonName\nS1,Tawny Owl\nS2,Eurasian Wren\nS2,Zitting Cisticola\n"
+                     "S3,Common Swift\nS3,Little Swift\n")
+        L = eb.load(d)
+
+    def pick(name, hint):
+        s = eb.suggest(name, hint, L)
+        return s["checklist"], s["species"]
+    assert pick("2026-03-01 0710 x", "cisticoéa") == ("S2", "Zitting Cisticola")      # typo
+    assert pick("2026-03-01 0710 x", "tawny owl") == ("S1", "Tawny Owl")              # the longer list has it
+    assert pick("2026-03-01 07_10", "2026-03-01 07_10") == ("S2", "")                 # unnamed
+    assert pick("2026-03-01 1230 x", "swift") == ("S3", "")                           # two swifts: not guessed
+    assert pick("2026-03-01 1600 x", "wren") == ("S3", "")                            # after the last list
+    assert pick("2026-03-01 0500 x", "wren") == ("", "") == pick("2026-03-02 0800 x", "wren")
+
+
+def test_accepted_csv():
+    """Sending the review writes the accepted recordings to accepted.csv."""
+    import urllib.request
+    with tempfile.TemporaryDirectory() as d:
+        p = subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "review.py"), "serve", d, "--port", "8890"],
+                             stdout=subprocess.PIPE, text=True)
+        url = p.stdout.readline().split()[1].replace("index.html", "feedback")
+        rec = dict(file="a.wav", version="archive", species="Tawny Owl", checklist="S1", processing_note="n", note="")
+        body = json.dumps(dict(recs=[{**rec, "decision": "accept"}, {**rec, "file": "b.wav", "decision": "skip"}]))
+        urllib.request.urlopen(urllib.request.Request(url, body.encode()))
+        p.wait(10)
+        p.stdout.close()
+        rows = list(__import__("csv").DictReader(open(os.path.join(d, "accepted.csv"))))
+        assert [(r["file"], r["species"], r["checklist"]) for r in rows] == [("processed/archive/a.wav", "Tawny Owl", "S1")]
+
+
 def test_import_phone():
     """New recordings are copied and verified; only those with an identical copy are deleted."""
     with tempfile.TemporaryDirectory() as d:
