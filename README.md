@@ -46,8 +46,8 @@ bitterns, nightjars, …) are recognised from the file name and keep a lower low
 A local page shows the original and both versions as spectrograms, plays them at the same
 loudness and switches between them at the same moment (keys 1/2/3), with marks for everything
 that was detected. Each recording comes with a suggested species and eBird checklist (your public
-checklists, matched by time) to correct, accept or leave out; accepted recordings are listed in
-`accepted.csv`. Feedback chips and notes go back to Claude, which turns them into per-file
+checklists, matched by time) and a suggested trim around the bird, with edges to drag; accept it or
+leave it out. `review.py finish` cuts the accepted recordings and lists them in `accepted.csv`. Feedback chips and notes go back to Claude, which turns them into per-file
 settings (`overrides.json`) and rebuilds.
 
 ## Audacity
@@ -81,6 +81,7 @@ $PY scripts/cleanup.py clean IN.wav OUT.wav --profile listen --set nr_db=5 --rep
 $PY scripts/review.py build review-1 sounds/*.wav --jobs 6  # both versions + review page
 python3 scripts/ebird_checklists.py "Your Name" KE review-1/ebird sounds/*.wav   # then build with --checklists review-1/ebird
 python3 scripts/review.py serve review-1 --port 8791        # open the printed URL
+$PY scripts/review.py finish review-1                       # the accepted recordings, cut at the chosen trim
 python3 scripts/audacity.py recipe review-1/reports/01_listen.json review-1/reports/01_archive.json
 $PY scripts/recover_crops.py crops/ originals/ recovered/   # 16-bit crops -> float, peaks restored
 python3 scripts/by_checklist.py checklists.csv review-1/processed/listen by-checklist/

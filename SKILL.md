@@ -101,16 +101,19 @@ below: never process into it.
    clipping (red), clicks (white), handling (yellow), noise profile (green), bird band and filter
    lines.
    Each card suggests a species (from the file name) and, with `--checklists`, the checklist running
-   at that time; the user corrects them, picks the version, and clicks **Accept** or **Don't use**.
+   at that time; the user corrects them, drags the blue edges to adjust the suggested trim (around
+   the best passage of the most prominent bird), picks the version, and clicks **Accept** or **Don't use**.
 5. **Read `OUT/feedback.json`** (per recording: `id`, `file`, `decision` = accept, skip or empty,
-   `species`, `checklist`, `version`, `tags` = the chips ticked, `note`)
+   `species`, `checklist`, `version`, `trim` = [start, end] in s, `trim_moved`, `tags` = the chips ticked, `note`)
    and turn it into `overrides.json` (table below). Explain each change in one line. If the user
    pastes copied feedback in the chat instead, use that.
 6. **Rebuild** with `--overrides overrides.json --iteration 2` into the same OUT, serve again.
+   Carry a trim the user moved into `overrides.json` as `trim_s`, or the rebuild suggests its own.
    Decisions are kept for recordings whose processing did not change; the others are asked again.
    Repeat until every recording is decided. Keep `overrides.json` with the outputs: it is the record of
    the manual decisions.
-7. **Deliver** the recordings in `OUT/accepted.csv` (file, version, species, checklist, processing
+7. **Deliver**: `$PY $S/scripts/review.py finish OUT` writes the accepted recordings, cut at the
+   chosen trim, to `OUT/accepted/` and lists them in `OUT/accepted.csv` (file, version, species, checklist, processing
    note, comment), or `processed/archive/` and `processed/listen/` when there were no decisions. Say which
    version goes where (table at the top).
 
@@ -127,7 +130,7 @@ below: never process into it.
 | high-cut too low | `"listen.lp": <higher Hz>` or 0 |
 | hiss or insects above the bird | `"listen.nr_db": 9` or a band-cut; `"listen.lp"` not below 8000 (lower dulls the song) |
 | tone cut hurts the bird | `"listen.notch": 0` |
-| handling still audible / trim wrong | `"trim_s": [start, end]` in seconds; or `"listen.handling_db": 14` |
+| handling still audible | `"listen.handling_db": 14`; or a shorter `"trim_s": [start, end]` in seconds |
 | clicks left / bird notes damaged as clicks | `"listen.click_k": 9` / `"listen.declick": 0` |
 | distorted peaks but no clipping detected | `"listen.declip_force": 1` (declips above 0.88 × peak; for soft-limited files rescaled below 0 dBFS) |
 | too quiet / too loud | `"target_db": -1` / `-6` (both versions; prefix `archive.` or `listen.` for one) |

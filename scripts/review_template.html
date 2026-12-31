@@ -48,7 +48,11 @@ main{max-width:1500px;margin:0 auto;padding:16px 20px 120px}
 .spec{position:relative;cursor:crosshair;border-radius:5px;overflow:hidden;background:#3a3d42;user-select:none}
 .spec img{display:block;width:100%;height:auto;aspect-ratio:1600/260}
 .ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 4px #000;pointer-events:none;display:none}
-.trim{position:absolute;top:0;bottom:0;pointer-events:none;background:repeating-linear-gradient(135deg,rgba(255,122,122,.28) 0 6px,rgba(255,122,122,.08) 6px 12px)}
+.trim{position:absolute;top:0;bottom:0;pointer-events:none;background:repeating-linear-gradient(135deg,rgba(20,22,26,.72) 0 6px,rgba(20,22,26,.58) 6px 12px)}
+.edge{position:absolute;top:0;bottom:0;width:16px;margin-left:-8px;cursor:ew-resize;touch-action:none;z-index:3}
+.edge::before{content:"";position:absolute;left:7px;top:0;bottom:0;width:2px;background:var(--accent);box-shadow:0 0 3px #000}
+.edge::after{content:"";position:absolute;left:3px;top:50%;width:10px;height:26px;margin-top:-13px;border-radius:4px;background:var(--accent);box-shadow:0 0 3px #000}
+.edge:hover::after,.edge.drag::after{background:#fff}
 .clip{position:absolute;top:0;height:5px;background:var(--bad);pointer-events:none}
 .click{position:absolute;top:0;height:9px;width:2px;background:#fff;pointer-events:none}
 .duck{position:absolute;bottom:0;height:5px;background:var(--warn);pointer-events:none}
@@ -97,7 +101,7 @@ details pre{white-space:pre-wrap;background:#13161a;border:1px solid var(--line)
     <span class="sub" id="subt"></span>
     <span style="flex:1"></span>
     <div class="legend">
-      <span><i style="background:repeating-linear-gradient(135deg,rgba(255,122,122,.6) 0 3px,rgba(255,122,122,.2) 3px 6px)"></i>trimmed</span>
+      <span><i style="border:2px solid var(--accent);border-width:0 2px"></i>trim (drag)</span>
       <span><i style="background:var(--bad)"></i>clipped</span>
       <span><i style="background:#fff"></i>click</span>
       <span><i style="background:var(--warn)"></i>handling</span>
@@ -125,7 +129,7 @@ const KINDS = ["orig", "archive", "listen"];
 const LABEL = {orig: ["Original", "raw file, as recorded"], archive: ["Archive", "for eBird / Macaulay"], listen: ["Listen", "light restoration"]};
 const CHIPS = ["good", "prefer archive", "too much noise reduction", "watery / artifacts", "more noise reduction",
                "low-cut too high", "high-cut too low", "tone cut hurts the bird", "handling still audible",
-               "clicks left", "trim wrong", "too quiet", "too loud"];
+               "clicks left", "too quiet", "too loud"];
 
 $("#title").textContent = DATA.title;
 document.title = DATA.title;
@@ -141,7 +145,8 @@ $("#intro").innerHTML = `<b>How to use:</b> <b>Original / Archive / Listen</b> b
   is strong (up to 500&nbsp;Hz, 1&nbsp;kHz in strong wind, always below the bird), a light 3&nbsp;dB noise reduction only where the
   background is audible, the bird's peak to −3&nbsp;dBFS (handling thumps don't count and are lowered).
   <b>Listen</b> = light restoration (declip, clicks, adaptive low- and high-cut, tone cuts, 6&nbsp;dB noise reduction) for
-  listening, talks, or a declared xeno-canto upload. For each recording, check the suggested species and
+  listening, talks, or a declared xeno-canto upload. <b>Trim</b>: drag the blue edges on any spectrogram;
+  Play plays the part you keep. For each recording, check the suggested trim, species and
   checklist and <b>Accept</b>, or choose <b>Don't use</b>, or tick chips and comment to have it changed. Then <b>Send feedback</b> (or Copy feedback and paste it in the chat).`;
 
 let lastProc = "listen";
@@ -173,8 +178,6 @@ function overlay(spec, r, kind){
   const fy = f => (100 * f / r.fmax) + "%";
   if (kind === "orig") {
     const L = r.listen;
-    if (L.trim[0] > 0.05) spec.insertAdjacentHTML("beforeend", `<div class="trim" style="left:0;width:${pct(L.trim[0])}"></div>`);
-    if (r.dur - L.trim[1] > 0.05) spec.insertAdjacentHTML("beforeend", `<div class="trim" style="left:${pct(L.trim[1])};right:0"></div>`);
     for (const [a,b] of L.clip_regions) spec.insertAdjacentHTML("beforeend", `<div class="clip" style="left:${pct(a)};width:calc(${pct(b-a)} + 1px)"></div>`);
     for (const [a] of L.clicks) spec.insertAdjacentHTML("beforeend", `<div class="click" style="left:${pct(a)}"></div>`);
     for (const [a,b] of L.handling) spec.insertAdjacentHTML("beforeend", `<div class="duck" style="left:${pct(a)};width:calc(${pct(b-a)} + 1px)"></div>`);
@@ -182,7 +185,7 @@ function overlay(spec, r, kind){
     if (L.bird_band) spec.insertAdjacentHTML("beforeend", `<div class="bb" style="bottom:${fy(L.bird_band[0])};height:calc(${fy(L.bird_band[1])} - ${fy(L.bird_band[0])})"></div>`);
   } else {
     if (kind === "archive" && !changes(R).length)
-      spec.insertAdjacentHTML("beforeend", `<div class="same">same as the original except the level${R.trim[0] > 0.05 || r.dur - R.trim[1] > 0.05 ? " and trimmed ends" : ""}</div>`);
+      spec.insertAdjacentHTML("beforeend", `<div class="same">same as the original except the level</div>`);
     if (R.hp.hz) spec.insertAdjacentHTML("beforeend", `<div class="hl" style="bottom:${fy(R.hp.hz)}"><span>low-cut ${R.hp.hz} Hz</span></div>`);
     if (R.lp.hz && R.lp.hz < r.fmax) spec.insertAdjacentHTML("beforeend", `<div class="hl" style="bottom:${fy(R.lp.hz)}"><span>high-cut ${(R.lp.hz/1000).toFixed(1)} kHz</span></div>`);
     if (kind === "listen") for (const q of R.tones) if (q.f0 < r.fmax)
@@ -191,7 +194,8 @@ function overlay(spec, r, kind){
   const step = r.fmax <= 4000 ? 1000 : r.fmax <= 10000 ? 2000 : 4000;
   for (let f = step; f < r.fmax; f += step)
     spec.insertAdjacentHTML("beforeend", `<span class="fl" style="bottom:${fy(f)}">${f/1000} kHz</span>`);
-  spec.insertAdjacentHTML("beforeend", `<div class="ph"></div>`);
+  spec.insertAdjacentHTML("beforeend", `<div class="ph"></div><div class="trim" data-t="0" style="left:0"></div><div class="trim" data-t="1" style="right:0"></div>
+    <div class="edge" data-e="0" title="drag: start"></div><div class="edge" data-e="1" title="drag: end"></div>`);
 }
 
 function build(r){
@@ -202,7 +206,7 @@ function build(r){
   const saved = JSON.parse(store.get(key) || "{}");
   card.innerHTML = `
     <div class="ctop"><h2><span class="n">#${r.id}</span>${r.species}</h2>
-      <span class="meta">${r.source ? `<b class="src">${r.source}</b> · ` : ""}${r.when} · ${r.where} · ${fmt(r.dur)} → ${fmt(r.listen.trim[1] - r.listen.trim[0])}</span></div>
+      <span class="meta">${r.source ? `<b class="src">${r.source}</b> · ` : ""}${r.when} · ${r.where} · ${fmt(r.dur)}</span></div>
     <div class="tags">${tags}</div>
     <div class="tags"><b class="meta">Archive vs original:</b> ${fixTags(r.archive, "arch")}${r.archive.nr_skipped ? `<span>${r.archive.nr_skipped}</span>` : ""}</div>
     <div class="tags"><b class="meta">Listen vs original:</b> ${fixTags(r.listen, "fix")}</div>
@@ -215,6 +219,7 @@ function build(r){
       <button data-a="play">▶ Play</button>
       <span class="seg">${KINDS.map(k => `<button data-v="${k}">${LABEL[k][0]}</button>`).join("")}</span>
       <span class="time">–</span>
+      <span class="meta">Trim <b class="cut"></b></span><button data-c="reset">Suggested trim</button><button data-c="all">Whole recording</button>
       <span class="meta" title="${r.file}">${r.file.length > 80 ? r.file.slice(0, 80) + "…" : r.file}</span>
     </div>
     <div class="dec">
@@ -247,7 +252,8 @@ function build(r){
   if (ck) ck.value = saved.checklist ?? E.checklist;
   ver.value = saved.version || "archive";
   c.decision = saved.made === made ? saved.decision || "" : "";
-  c.choice = () => ({ decision: c.decision, species: sp.value.trim(), checklist: ck ? ck.value : "", version: ver.value });
+  c.cut = [...(saved.made === made && saved.trim || r.listen.trim)];
+  c.choice = () => ({ decision: c.decision, trim: c.cut, species: sp.value.trim(), checklist: ck ? ck.value : "", version: ver.value });
   const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags], made, ...c.choice()}));
   const show = () => {
     const d = E.day.find(d => ck && d.id === ck.value), info = [];
@@ -262,6 +268,29 @@ function build(r){
     card.querySelectorAll("[data-d]").forEach(b => b.classList.toggle("on", b.dataset.d === c.decision));
     $("#count").textContent = `${cards.filter(c => c.decision).length} of ${DATA.recs.length} decided`;
   };
+  const showCut = () => {
+    const [a, b] = c.cut, pct = s => (100 * s / r.dur) + "%";
+    specs.forEach(s => {
+      $('[data-t="0"]', s).style.width = pct(a); $('[data-t="1"]', s).style.left = pct(b);
+      $('[data-e="0"]', s).style.left = pct(a); $('[data-e="1"]', s).style.left = pct(b);
+    });
+    $(".cut", card).textContent = `${fmt(a)} – ${fmt(b)} (${(b - a).toFixed(1)} s)`;
+  };
+  const setCut = cut => { c.cut = cut; c.decision = ""; showCut(); save(); show(); };
+  card.querySelectorAll(".edge").forEach(h => {
+    h.addEventListener("click", e => e.stopPropagation());
+    h.addEventListener("pointerdown", e => { e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add("drag"); });
+    h.addEventListener("pointermove", e => {
+      if (!h.classList.contains("drag")) return;
+      const q = h.parentElement.getBoundingClientRect(), s = r.dur * (e.clientX - q.left) / q.width;
+      const v = h.dataset.e === "0" ? Math.min(Math.max(0, s), c.cut[1] - 0.6) : Math.max(Math.min(r.dur, s), c.cut[0] + 0.6);
+      const cut = [...c.cut]; cut[+h.dataset.e] = +v.toFixed(2); setCut(cut);
+    });
+    for (const ev of ["pointerup", "pointercancel"]) h.addEventListener(ev, () => h.classList.remove("drag"));
+  });
+  $('[data-c="reset"]', card).addEventListener("click", () => setCut([...r.listen.trim]));
+  $('[data-c="all"]', card).addEventListener("click", () => setCut([0, r.dur]));
+  showCut();
   for (const el of [sp, ck, ver]) if (el) el.addEventListener("input", () => { c.decision = ""; save(); show(); });
   card.querySelectorAll("[data-d]").forEach(b => b.addEventListener("click", () => {
     if (b.dataset.d === "accept" && !sp.value.trim()) { toast("Choose the species first"); sp.focus(); return; }
@@ -281,7 +310,6 @@ function build(r){
   return card;
 }
 
-const off = (c, k) => k === "orig" ? 0 : c.r[k].trim[0];
 // Playback through Web Audio: the three versions of a card are decoded once, so switching jumps to
 // exactly the same moment (20 ms crossfade) whatever the server supports.
 let ctx = null;
@@ -323,32 +351,33 @@ async function play(c, k, tOrig, keepState = false){
   catch (e) { toast("Audio could not load: open the page through <code>review.py serve</code>"); return; }
   if (P.c !== c || P.k !== k) return;               // another click came in while loading
   const b = c.buf[k];
-  const o = Math.min(Math.max(0, tOrig - off(c, k)), Math.max(0, b.duration - 0.05));
+  const o = Math.min(Math.max(0, tOrig), Math.max(0, b.duration - 0.05));
+  const end = o < c.cut[1] - 0.05 ? c.cut[1] : b.duration;      // stop at the trim, unless started after it
   stopSrc(0.02);
-  if (keepState && !wasPlaying) { P.playing = false; P.pos = off(c, k) + o; mark(); return; }
+  if (keepState && !wasPlaying) { P.playing = false; P.pos = o; mark(); return; }
   const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime;
   s.buffer = b;
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.02);
   s.connect(g).connect(ctx.destination);
-  s.start(t, o);
-  s.onended = () => { if (P.src === s) { P.src = null; P.playing = false; P.pos = c.r.dur; mark(); } };
-  Object.assign(P, { src: s, g, t0: t, o, base: off(c, k), playing: true });
+  s.start(t, o, end - o);
+  s.onended = () => { if (P.src === s) { P.src = null; P.playing = false; P.pos = end; mark(); } };
+  Object.assign(P, { src: s, g, t0: t, o, base: 0, playing: true });
   mark();
 }
 function pause(){ if (!P.playing) return; P.pos = now(); stopSrc(0.02); P.playing = false; mark(); }
 function resume(){
   if (!P.c) return;
-  const end = P.c.r.dur - 0.05;
-  play(P.c, P.k, P.pos >= end ? off(P.c, P.k) : P.pos);
+  const [a, b] = P.c.cut;                            // from the start of the trim when at an end or outside it
+  play(P.c, P.k, P.pos < a || P.pos >= b - 0.05 ? a : P.pos);
 }
 function toggle(c){
   if (P.c === c && P.playing) pause();
   else if (P.c === c) resume();
-  else play(c, "listen", c.r.listen.trim[0]);
+  else play(c, "listen", c.cut[0]);
 }
 function switchTo(c, k){
   if (P.c === c) play(c, k, now(), true);           // same moment, same play/pause state
-  else play(c, k, c.r.listen.trim[0]);
+  else play(c, k, c.cut[0]);
 }
 function mark(){
   for (const c of cards) {
@@ -388,7 +417,7 @@ document.addEventListener("keydown", e => {
 function collect(){
   return { iteration: DATA.iteration, built: DATA.built, sent: new Date().toISOString(),
     recs: cards.map(c => ({ id: c.r.id, file: c.r.file, name: c.r.species, ...c.choice(),
-      processing_note: c.r[c.choice().version].processing_note,
+      trim_moved: String(c.cut) !== String(c.r.listen.trim),
       tags: [...c.tags], note: c.ta.value.trim() })) };
 }
 function toast(msg, ms=2800){ const t = $("#toast"); t.innerHTML = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", ms); }

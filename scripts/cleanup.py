@@ -60,6 +60,9 @@ COMMON = dict(
     # trimming of handling at the ends (never more than trim_max_s / trim_max_frac)
     trim=1, trim_gap_s=0.25, trim_margin_s=0.1, trim_max_s=4.0, trim_max_frac=0.25,
     trim_s=None,             # manual [start, end] in seconds; overrides the automatic trim
+    # suggested trim around the target bird (suggest_trim): a note rises this much above the other
+    # frequencies; notes closer than trim_join_s are one passage; background kept on each side
+    note_db=9.0, note_min_hz=800.0, noisy_db=8.0, trim_join_s=5.0, trim_pad_s=1.5,
     fade_s=0.03,
     # noise profile for noise reduction: the quietest stretches of this length
     profile_s=1.0, profile_n=3,
@@ -554,6 +557,57 @@ def analyze(x, sr, species=None, profile="listen", overrides=None):
     R["_"] = dict(f=f, t=t, P=P, ev=band["ev"] if band else None, bg=band["bg"] if band else None,
                   clicks=clicks, clip_thr=clip["thr"], handling=h, params=p)
     return R
+
+
+def suggest_trim(R):
+    """[start, end] in seconds around the best passage of the most prominent bird: the one with most
+    of its strong notes, plus up to trim_pad_s of background on each side.
+
+    A note stands out at a few frequencies, so what rises at all frequencies at once (thumps, wind,
+    cloth) is subtracted. The target bird is the frequency band whose notes stand out most. Voices below note_min_hz are
+    only considered for the low-voiced species groups."""
+    p, f, t, P, h = (R["_"][k] for k in ("params", "f", "t", "P", "handling"))
+    if p.get("trim_s"):
+        return R["trim"]
+    k = (f >= (150 if R["species_group"] else p["note_min_hz"])) & (f <= min(12000, R["band_edge"] or 12000))
+    L = db(ndimage.uniform_filter(P[k], (3, 3)) + 1e-30)
+    fk = f[k]
+    keep = (t >= R["trim"][0]) & (t <= R["trim"][1])
+    floor = np.percentile(L[:, keep], 30, axis=1)[:, None]
+    rise = L - floor
+    wide = np.percentile(rise, 75, axis=0)                      # rises everywhere: not a note
+    note = np.clip(rise - wide - p["note_db"], 0, None)
+    note[:, h | ~keep] = 0
+    if not note.any():
+        return R["trim"]
+    # target band: where the notes stand out most, one octave around that frequency
+    centre = fk[np.argmax(ndimage.gaussian_filter1d((note ** 2).sum(1), 200 / (f[1] - f[0])))]
+    act = note[(fk > centre / 1.41) & (fk < centre * 1.41)].max(0)
+    hop_s = t[1] - t[0]
+    on = ndimage.binary_opening(act > 0.4 * np.percentile(act[act > 0], 95), np.ones(3, bool))   # strong notes
+    if not on.any():
+        return R["trim"]
+    # a passage: notes less than trim_join_s apart, not across half a second of loud noise
+    noisy = ndimage.binary_opening(wide > np.median(wide[keep]) + p["noisy_db"], np.ones(int(0.5 / hop_s), bool))
+    for a, b in runs(noisy):
+        if on[a:b].mean() > 0.2:                                # the bird itself is that loud
+            noisy[a:b] = False
+    on &= ~noisy
+    idx = np.flatnonzero(on)
+    if not len(idx):
+        return R["trim"]
+    new = [bool(noisy[a:b].any() or (b - a) * hop_s > p["trim_join_s"]) for a, b in zip(idx, idx[1:])]
+    parts = np.split(idx, np.flatnonzero(new) + 1)
+    best = max(parts, key=lambda q: act[q].sum() * max(0.1, 1 - 4 * h[q[0]:q[-1] + 1].mean()))   # few thumps
+    a, b = best[0], best[-1]
+    pad = int(p["trim_pad_s"] / hop_s)
+    stop = noisy | ~keep
+    while a > 0 and not stop[a - 1] and best[0] - a < pad:
+        a -= 1
+    while b < len(t) - 1 and not stop[b + 1] and b - best[-1] < pad:
+        b += 1
+    R["target_hz"] = round(float(centre))
+    return [round(float(max(t[a], R["trim"][0])), 2), round(float(min(t[b], R["trim"][1])), 2)]
 
 
 # ---------------------------------------------------------------------------------------------

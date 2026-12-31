@@ -197,20 +197,39 @@ def test_suggest_checklist():
     assert pick("2026-03-01 0500 x", "wren") == ("", "") == pick("2026-03-02 0800 x", "wren")
 
 
-def test_accepted_csv():
-    """Sending the review writes the accepted recordings to accepted.csv."""
+def test_suggest_trim():
+    """The trim keeps the bird's passage and leaves out a loud noise and an empty stretch."""
+    rng = np.random.default_rng(1)
+    x = 0.003 * rng.standard_normal(30 * SR)
+    x[8 * SR:20 * SR] += 0.2 * song(12.0)                  # notes from 9.5 to 18.6 s
+    x[24 * SR:27 * SR] += 0.2 * rng.standard_normal(3 * SR)
+    a, b = cleanup.suggest_trim(cleanup.analyze(x, SR))
+    assert 7.5 < a < 9.5 and 18.3 < b < 20.7, (a, b)
+    assert cleanup.suggest_trim(cleanup.analyze(x, SR, overrides=dict(trim_s=[2, 5]))) == [2, 5]
+
+
+def test_accept_and_finish():
+    """Feedback sent from the page; the accepted recording is cut where the user set the trim."""
     import urllib.request
     with tempfile.TemporaryDirectory() as d:
-        p = subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "review.py"), "serve", d, "--port", "8890"],
-                             stdout=subprocess.PIPE, text=True)
+        src, out = os.path.join(d, "2026-03-01 0710 wren.wav"), os.path.join(d, "review")
+        sf.write(src, 0.2 * song(12.0) + 0.002 * np.random.default_rng(2).standard_normal(12 * SR), SR, subtype="FLOAT")
+        review = [sys.executable, os.path.join(SCRIPTS, "review.py")]
+        subprocess.run([*review, "build", out, src, "--jobs", "1"], check=True, capture_output=True)
+        assert abs(sf.info(os.path.join(out, "audio", "01_listen.wav")).duration - 12) < 0.01    # untrimmed preview
+        p = subprocess.Popen([*review, "serve", out, "--port", "8890"], stdout=subprocess.PIPE, text=True)
         url = p.stdout.readline().split()[1].replace("index.html", "feedback")
-        rec = dict(file="a.wav", version="archive", species="Tawny Owl", checklist="S1", processing_note="n", note="")
-        body = json.dumps(dict(recs=[{**rec, "decision": "accept"}, {**rec, "file": "b.wav", "decision": "skip"}]))
+        rec = dict(file=os.path.basename(src), version="archive", species="Eurasian Wren", checklist="S1",
+                   note="", trim=[3.0, 7.5], decision="accept")
+        body = json.dumps(dict(recs=[rec, {**rec, "file": "other.wav", "decision": "skip"}]))
         urllib.request.urlopen(urllib.request.Request(url, body.encode()))
         p.wait(10)
         p.stdout.close()
-        rows = list(__import__("csv").DictReader(open(os.path.join(d, "accepted.csv"))))
-        assert [(r["file"], r["species"], r["checklist"]) for r in rows] == [("processed/archive/a.wav", "Tawny Owl", "S1")]
+        subprocess.run([*review, "finish", out], check=True, capture_output=True)
+        assert os.listdir(os.path.join(out, "accepted")) == [rec["file"]]
+        assert abs(sf.info(os.path.join(out, "accepted", rec["file"])).duration - 4.5) < 0.01
+        row, = __import__("csv").DictReader(open(os.path.join(out, "accepted.csv")))
+        assert row["checklist"] == "S1" and "trimmed 3.0 s at the start and 4.5 s at the end" in row["processing_note"]
 
 
 def test_import_phone():

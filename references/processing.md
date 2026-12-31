@@ -154,7 +154,14 @@ the background frames) would sit above `bg_max_db` (−24 dBFS), the target is l
 final background level. Very quiet phone files get loud hiss when amplified (practice.md §8); that
 is the main reason to keep the light noise reduction in the listen version.
 
-**Trim**: clusters of handling frames or digital silence touching each end, at most
+**Suggested trim** (`suggest_trim`, used by the review page): notes that rise `note_db` above the
+other frequencies at that moment (so not thumps or wind), at 800 Hz or higher unless the species is
+low-voiced; the band where they stand out most is the target bird. Strong notes less than
+`trim_join_s` (5 s) apart, without loud noise between them, form a passage; the passage with most
+notes and fewest thumps is kept with up to `trim_pad_s` (1.5 s) on each side. A louder other species
+or a faint target can win or lose: the user checks it on the page.
+
+**Trim** (outer limits of the suggestion, and the only trim of `cleanup.py clean`): clusters of handling frames or digital silence touching each end, at most
 `trim_max_s` (4 s) and `trim_max_frac` (25 %) per end, plus `trim_margin_s`. Never inside the
 recording. `trim_s=[start, end]` (seconds) replaces the automatic trim, for example after review
 feedback. 30 ms fades. Macaulay wants a few seconds of background before and after the bird:
