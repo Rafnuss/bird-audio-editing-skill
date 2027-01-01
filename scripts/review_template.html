@@ -300,19 +300,19 @@ function build(r){
   ta.value = same && saved.note || "";
   const c = { r, card, buf: {}, loading: null, specs, ta, tags: new Set(tags0) };
   const E = r.ebird || {day: []}, sp = $(".sp", card), ck = $(".ck", card);
-  sp.value = saved.species || E.species || "";
+  sp.value = same && saved.species || r.suggested || "";
   if (ck) ck.value = saved.checklist ?? E.checklist;
   c.cut = [...(same && saved.trim || r.proc.trim)];
   const auto = r.proc.processing_note, mn = $(".mn", card), pb = $(".pb", card), eq = card.querySelectorAll("[data-q]");
   const eb = { additional_species: saved.additional_species || [], sounds: saved.sounds || [], behaviors: saved.behaviors || [], rating: saved.rating || "" };
-  mn.value = saved.media_note || auto;
+  mn.value = (saved.media_note || auto).replace(saved.auto || auto, () => auto);
   pb.value = saved.playback || "";
   eq.forEach(i => i.value = saved[i.dataset.q] ?? (i.dataset.q === "recorder" ? DATA.recorder : ""));
   // media_note is empty while unedited: `finish` then writes the note for the final trim
   c.choice = () => ({ trim: c.cut, species: sp.value.trim(), checklist: ck ? ck.value : "",
     media_note: mn.value.trim() === auto ? "" : mn.value.trim(), ...eb, playback: pb.value,
     ...Object.fromEntries([...eq].map(i => [i.dataset.q, i.value.trim()])) });
-  const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags], iteration: r.iteration, ...c.choice()}));
+  const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags], iteration: r.iteration, auto, ...c.choice()}));
   const show = () => {
     const d = E.day.find(d => ck && d.id === ck.value), info = [];
     if (d) info.push(`<a href="https://ebird.org/checklist/${d.id}" target="_blank">${d.id}</a>` + (d.id === E.checklist ? ` ${E.why}` : ""));
@@ -421,7 +421,7 @@ function build(r){
   return card;
 }
 
-// Playback through Web Audio: the three versions of a card are decoded once, so switching jumps to
+// Playback through Web Audio: both versions of a card are decoded once, so switching jumps to
 // exactly the same moment (20 ms crossfade) whatever the server supports.
 let ctx = null;
 const P = { c: null, k: null, src: null, g: null, t0: 0, o: 0, base: 0, playing: false, pos: 0 };

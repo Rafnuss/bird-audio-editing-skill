@@ -188,6 +188,8 @@ def test_suggest_checklist():
     assert pick("2026-03-01 07_10", "2026-03-01 07_10") == ("S2", "")                 # unnamed
     assert pick("2026-03-01 1230 x", "swift") == ("S3", "")                           # two swifts: not guessed
     assert pick("2026-03-01 1600 x", "wren") == ("S3", "")                            # after the last list
+    night = dict(L[0], subId="S4", start=L[0]["start"].replace(hour=23), end=L[0]["start"].replace(day=2, hour=1))
+    assert eb.suggest("2026-03-02 0010 x", "tawny owl", L + [night])["checklist"] == "S4"     # after midnight
     assert pick("2026-03-01 0500 x", "wren") == ("", "") == pick("2026-03-02 0800 x", "wren")
 
 
@@ -229,6 +231,11 @@ def test_cut_out():
     assert abs(len(y) / SR - 6.5) < 0.01 and np.abs(y[int(3.05 * SR):int(4.45 * SR)]).max() == 0
     assert np.abs(y[int(1 * SR):int(2.5 * SR)]).max() > 0.1 and "cut out" in Rc["processing_note"]
     assert len(cleanup.clean(x, SR, R, join=False)[0]) == 10 * SR
+    short = cleanup.analyze(x, SR, overrides=dict(cut_s=[[4, 5]]))       # shorter than the gap: silenced
+    short["trim"] = [1.0, 11.0]
+    y, Rc = cleanup.clean(x, SR, short)
+    assert len(y) == 10 * SR and np.abs(y[int(3.05 * SR):int(3.95 * SR)]).max() == 0
+    assert "1 s cut out, replaced by 1 s" in " ".join(Rc["done"])
     R["trim"] = [5.0, 11.0]                                  # the cut reaches past the trim
     assert abs(len(cleanup.clean(x, SR, R)[0]) / SR - 3.5) < 0.01
 
@@ -265,19 +272,23 @@ def test_review_one_by_one():
                     return e.code
             decide("002", "skip")
             assert decide("002", "") == 200 and not state()["decisions"]            # undone
-            decide("001", "accept")
+            decide("001", "accept", media_note="Two birds. " + state()["recs"][0]["proc"]["processing_note"])
+            assert '"001"' in review("wait", out, "--quiet", "0")
             decide("002", "change", note="more low-cut")
-            taken = [json.loads(s) for s in review("wait", out, "--quiet", "0").splitlines()]
+            taken = [json.loads(s) for s in review("wait", out, "--quiet", "0", "--again").splitlines()]
             assert [(t["id"], t["decision"]) for t in taken] == [("001", "accept"), ("002", "change")]
             assert decide("001", "") == 409                                          # too late to undo
+            with open(os.path.join(out, "overrides.json"), "w") as fh:
+                json.dump({"0710 wren.wav": {"focal": "European Robin", "nr_db": 3}}, fh)
             review("finish", out, "001")
             with open(os.path.join(out, "overrides.json"), "w") as fh:
-                json.dump({"0711": {"hp": 900}}, fh)
+                json.dump({"0711 wren.wav": {"hp": 900}}, fh)
             review("redo", out, "002")
             s = state()
             r, = s["recs"]
             assert s["done"] == 1 and not s["decisions"]
             assert (r["id"], r["iteration"], r["asked"], r["proc"]["hp"]["hz"]) == ("002", 2, "more low-cut", 900)
+            assert r["suggested"] == "Eurasian Wren"                                 # and the species
             assert r["proc"]["trim"] == [3.0, 7.5]                                   # the user's trim is kept
             assert decide("002", "accept") == 409                                    # page shows an old iteration
             assert "1 added, 2 open" in review("add", out, *src, "--open", "2")
@@ -288,8 +299,9 @@ def test_review_one_by_one():
         assert os.listdir(os.path.join(out, "accepted")) == [os.path.basename(src[0])]
         assert abs(sf.info(os.path.join(out, "accepted", os.path.basename(src[0]))).duration - 4.5) < 0.01
         row, = __import__("csv").DictReader(open(os.path.join(out, "accepted.csv")))
+        assert row["species"] == "European Robin" and "noise reduction 3 dB" in row["media_note"]
         assert row["checklist"] == "S1" and row["start_s"] == "3.0" and row["end_s"] == "7.5"
-        assert row["media_note"].startswith("Processing: ") and "trimmed" not in row["media_note"]
+        assert row["media_note"].startswith("Two birds. Processing: ") and "trimmed" not in row["media_note"]
         assert (row["sounds"], row["rating"], row["recorder"], row["playback"]) == ("Song; Call", "4", "Phone", "")
 
 

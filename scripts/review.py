@@ -12,9 +12,10 @@ Usage (PY = uv run --with numpy --with scipy --with soundfile --with noisereduce
       # ebird_checklists.py, to suggest species and checklist. The options are kept for the next add
   python3 review.py serve OUTDIR [--port 8791]
       # serves the page on 127.0.0.1 (next free port if busy; the URL is printed) until stopped
-  python3 review.py wait OUTDIR [--quiet 20]
+  python3 review.py wait OUTDIR [--quiet 20] [--again]
       # waits for decisions, until the last one is QUIET seconds old (time to undo a click), then
-      # prints the new ones, one JSON line each, and exits
+      # prints the new ones, one JSON line each, and exits. --again: first those already printed
+      # but not yet redone or finished (after an interrupted session)
   PY review.py redo OUTDIR ID [ID ...]
       # processes again with the overrides and the trim the user set; back on the page as a new iteration
   PY review.py finish OUTDIR ID [ID ...]
@@ -32,7 +33,7 @@ OUTDIR gets (the input files are only read):
   audio/, img/                  16-bit previews (untrimmed) and spectrograms for the page
 
 OUTDIR/overrides.json (optional), applied in order; "*" matches every file, other keys match a
-substring of the file name without its extension:
+substring of the file name:
   {"*": {"nr_db": 5},
    "great horned": {"species": "great horned owl", "hp": 80,
                     "source": "external mic"}}      # source: a label shown on the card
@@ -146,7 +147,7 @@ def work(args):
 
     t_start = time.time()
     base = os.path.splitext(os.path.basename(path))[0]
-    o = overrides_for(base, ov)
+    o = overrides_for(os.path.basename(path), ov)
     species = o["species"] or species_of(base)
     x, sr = sf.read(path, dtype="float64", always_2d=False)
     subtype = sf.info(path).subtype
@@ -224,7 +225,9 @@ def process(out, todo, jobs):
             r = dict(run.result(), path=os.path.abspath(path), iteration=iteration, state="open")
             if lists is not None:
                 r["ebird"] = eb.suggest(r["file"], r["species"], lists)
-                r["ebird"]["species"] = overrides_for(r["file"], ov)["focal"] or r["ebird"]["species"]
+            # a species asked for in a comment, else the one the user chose, else the checklist's
+            r["suggested"] = (overrides_for(r["file"], ov)["focal"] or last and last["species"]
+                              or r.get("ebird", {}).get("species", ""))
             if last:
                 r["asked"] = ", ".join([*last["tags"], *([last["note"]] if last["note"] else [])])
                 os.remove(os.path.join(out, "decisions", f"{rid}.json"))
@@ -244,6 +247,11 @@ def add(out, files, n_open=None, jobs=4, **options):
     recs = records(out)
     known = {r["path"] for r in recs}
     new = [f for f in files if os.path.abspath(f) not in known]
+    names = {r["file"] for r in recs}
+    for f in new:                             # outputs are named after the file
+        if os.path.basename(f) in names:
+            raise SystemExit(f"another recording with this name is in {out}, use another OUTDIR: {f}")
+        names.add(os.path.basename(f))
     if n_open is not None:
         new = new[:max(0, n_open - sum(r["state"] == "open" for r in recs))]
     first = max((int(r["id"]) for r in recs), default=0) + 1
@@ -264,7 +272,7 @@ def finish_one(args):
     from cleanup import analyze, clean
 
     base = os.path.splitext(rec["file"])[0]
-    o = overrides_for(base, ov)
+    o = overrides_for(rec["file"], ov)
     x, sr = sf.read(rec["path"], dtype="float64", always_2d=False)
     R = analyze(x, sr, species=o["species"] or species_of(base), overrides=o["set"])
     R["trim"] = d["trim"]
@@ -281,8 +289,12 @@ def finish(out, ids, jobs=4):
     with ProcessPoolExecutor(max_workers=jobs) as ex:
         notes = {a[0]["id"]: n for a, n in zip(yes, ex.map(finish_one, yes))}
     for r, d in todo:
-        # an unedited note follows the final trim
-        final = dict(d, media_note=d.get("media_note") or notes.get(r["id"], ""))
+        # the automatic part of the note follows the final processing; a focal species set since the
+        # card was shown comes from the comment and wins over the one on the card
+        note = notes.get(r["id"], "")
+        focal = overrides_for(r["file"], ov)["focal"]
+        final = dict(d, media_note=(d.get("media_note") or note).replace(r["proc"]["processing_note"], note),
+                     species=focal if focal and focal != r.get("suggested") else d["species"])
         write(os.path.join(out, "recs", f"{r['id']}.json"), dict(r, state="done", final=final))
     with open(os.path.join(out, "accepted.csv"), "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
@@ -296,7 +308,12 @@ def finish(out, ids, jobs=4):
     print(f"{len(yes)} accepted -> {os.path.join(out, 'accepted')}, {len(todo) - len(yes)} not used")
 
 
-def wait(out, quiet=20):
+def wait(out, quiet=20, again=False):
+    if again:
+        for r in records(out):
+            d = decision(out, r["id"])
+            if r["state"] == "open" and d and d.get("taken"):
+                print(json.dumps(d, ensure_ascii=False), flush=True)
     while True:
         new = [f for f in sorted(glob.glob(os.path.join(out, "decisions", "*.json"))) if not read(f).get("taken")]
         if new and time.time() - max(map(os.path.getmtime, new)) >= quiet:
@@ -396,6 +413,7 @@ def main(argv):
     ap.add_argument("--recorder")
     ap.add_argument("--port", type=int, default=8791)
     ap.add_argument("--quiet", type=float, default=20)
+    ap.add_argument("--again", action="store_true")
     a = ap.parse_args(argv)
     out = os.path.abspath(os.path.expanduser(a.out))
     if a.command == "add":
@@ -406,7 +424,7 @@ def main(argv):
     elif a.command == "serve":
         serve(out, a.port)
     elif a.command == "wait":
-        wait(out, a.quiet)
+        wait(out, a.quiet, a.again)
     elif a.command == "redo":
         redo(out, a.items, a.jobs)
     else:

@@ -5,12 +5,13 @@ and species of each recording.
 Usage:
   python3 ebird_checklists.py "OBSERVER NAME" REGION OUT_DIR FILE...
 
-OBSERVER NAME as shown on eBird (public checklists only); REGION is an eBird region code (KE, CH-BE).
+OBSERVER NAME as shown on eBird (public checklists only); REGION is an eBird region code, or several separated by
+commas (KE, or CH-BE,FR-GES). A region gives at most 200 checklists per day: use smaller ones when full.
 The API key is read from the environment variable EBIRD_API_KEY. Days come from the file names
 ("YYYY-MM-DD HHMM ..." or "YYYY-MM-DD HH_MM...").
 
 Writes OUT_DIR/checklists.csv (subId, isoObsDate, durationHrs, locName, latitude, longitude) and
-OUT_DIR/observations.csv (subId, commonName), read by `review.py build --checklists OUT_DIR` and
+OUT_DIR/observations.csv (subId, commonName), read by `review.py add --checklists OUT_DIR` and
 by_checklist.py. Standard library only.
 """
 import csv
@@ -19,6 +20,7 @@ import json
 import os
 import re
 import sys
+import time
 import unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -32,19 +34,28 @@ MARGIN = timedelta(minutes=15)       # a recording this close to a checklist sti
 def get(path):
     req = urllib.request.Request(f"https://api.ebird.org/v2/{path}",
                                  headers={"X-eBirdApiToken": os.environ["EBIRD_API_KEY"]})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
+    for left in (2, 1, 0):                    # eBird drops a connection now and then
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.load(r)
+        except OSError:
+            if not left:
+                raise
+            time.sleep(2)
 
 
 def fetch(observer, region, out, files):
-    days = sorted({t.date() for t in (when(os.path.basename(f)) for f in files) if t})
+    times = [t for t in (when(os.path.basename(f)) for f in files) if t]
+    # a recording after midnight can belong to a checklist started the evening before
+    days = sorted({t.date() for t in times} | {t.date() - timedelta(days=1) for t in times if t.hour < 6})
+    feeds_of = [(d, r) for d in days for r in region.split(",")]
     lists = []
     pool = ThreadPoolExecutor(4)
-    feeds = pool.map(get, [f"product/lists/{region}/{d:%Y/%m/%d}?maxResults=200" for d in days])
-    for d, feed in zip(days, feeds):
+    feeds = pool.map(get, [f"product/lists/{r}/{d:%Y/%m/%d}?maxResults=200" for d, r in feeds_of])
+    for (d, r), feed in zip(feeds_of, feeds):
         mine = [c for c in feed if c.get("userDisplayName") == observer]
-        print(f"{d}: {len(mine)} checklists" + (" (feed full at 200: use a smaller region)" if len(feed) == 200 else ""))
-        lists += mine
+        print(f"{d} {r}: {len(mine)} checklists" + (" (feed full at 200: use a smaller region)" if len(feed) == 200 else ""))
+        lists += [c for c in mine if c["subId"] not in {k["subId"] for k in lists}]
     ids = [c["subId"] for c in lists]
     views = dict(zip(ids, pool.map(get, [f"product/checklist/view/{i}" for i in ids])))
     codes = sorted({o["speciesCode"] for v in views.values() for o in v["obs"]})
@@ -96,8 +107,10 @@ def suggest(name, hint, lists):
     why. Checklists running at that time come first, and among them those with a matching species;
     otherwise the last one started before the recording."""
     t = when(name)
-    day = [c for c in lists if t and c["start"].date() == t.date()]
-    running = [c for c in day if c["start"] - MARGIN <= t <= c["end"] + MARGIN]
+    def runs(c):
+        return c["start"] - MARGIN <= t <= c["end"] + MARGIN
+    day = [c for c in lists if t and (c["start"].date() == t.date() or runs(c))]
+    running = [c for c in day if runs(c)]
     pool = running or [c for c in day if c["start"] <= t]
     hits = [c for c in running if matches(hint, c["species"])]
     pick = max(hits or pool, key=lambda c: c["start"]) if pool else None
