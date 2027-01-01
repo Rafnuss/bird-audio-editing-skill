@@ -44,7 +44,9 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -306,7 +308,27 @@ def wait(out, quiet=20):
         print(json.dumps(d, ensure_ascii=False), flush=True)
 
 
+def birdnet(out, d):
+    """What BirdNET hears in the original between the trim edges, near the chosen checklist."""
+    rec = read(os.path.join(out, "recs", f"{d['id']}.json"))
+    cmd = ["uv", "run", "-q", "--python", "3.12", "--with", "birdnet", "python", os.path.join(HERE, "birdnet_check.py"),
+           rec["path"], str(d["trim"][0]), str(d["trim"][1]), "--species", d["species"]]
+    page = read(os.path.join(out, "page.json"))
+    if page["checklists"] and d["checklist"]:
+        sys.path.insert(0, HERE)
+        import ebird_checklists as eb
+        c = next(c for c in eb.load(page["checklists"]) if c["subId"] == d["checklist"])
+        cmd += ["--place", c["latitude"], c["longitude"], f"{c['start']:%Y-%m-%d}"]
+    p = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, OMP_NUM_THREADS="1"))
+    if p.returncode:
+        print(p.stderr, file=sys.stderr, flush=True)
+        return dict(error="BirdNET did not run")
+    return json.loads(p.stdout.splitlines()[-1])
+
+
 def serve(out, port):
+    one = threading.Lock()                    # one BirdNET check at a time
+
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
             super().__init__(*a, directory=out, **kw)
@@ -333,9 +355,12 @@ def serve(out, port):
                             decisions={k: v for k, v in dec.items() if v}))
 
         def do_POST(self):
-            if self.path != "/decide":
+            if self.path not in ("/decide", "/birdnet"):
                 return self.send_error(404)
             d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            if self.path == "/birdnet":
+                with one:
+                    return self.reply(birdnet(out, d))
             rec = next((r for r in records(out) if r["id"] == d["id"]), None)
             if not rec or rec["state"] != "open" or rec["iteration"] != d["iteration"] or \
                     (decision(out, d["id"]) or {}).get("taken"):

@@ -77,6 +77,8 @@ button.on{background:var(--accent);border-color:var(--accent);color:#06121c}
 .dec .info{flex-basis:100%;font-size:12.5px;color:var(--muted)}
 .dec .info b{color:var(--warn);font-weight:500}
 .dec a{color:var(--accent)}
+.heard{flex-basis:100%;font-size:12.5px;color:var(--muted)}.heard:empty{display:none}
+.heard button{font-size:12.5px;padding:3px 9px;margin:0 2px}
 .combo{position:relative}
 .combo .list{display:none;position:absolute;top:100%;left:0;z-index:15;width:320px;max-height:300px;overflow:auto;margin-top:3px;background:#13161a;border:1px solid #3b424c;border-radius:7px;box-shadow:0 8px 24px #000a;color:var(--text);font-size:13px}
 .combo .list.open{display:block}
@@ -268,9 +270,10 @@ function build(r){
     </div>
     <div class="dec">
       <label>Species<div class="combo"><input class="sp" placeholder="type to search" autocomplete="off" spellcheck="false"><div class="list"></div></div></label>
+      <button class="bn" title="Listens to the part inside the trim, on this computer">Check with BirdNET</button>
       ${r.ebird ? `<label>eBird checklist<select class="ck"><option value="">none</option>${r.ebird.day.map(d =>
         `<option value="${d.id}">${d.start}–${d.end} · ${esc(d.loc)} · ${d.species.length} species</option>`).join("")}</select></label>` : ""}
-      <div class="info"></div></div>
+      <div class="info"></div><div class="heard"></div></div>
     <div class="eb">
       <span>Media note</span><textarea class="mn" spellcheck="false" title="Empty it to get the automatic note back"></textarea>
       <span>Additional species</span><div class="chips more"><span class="picked"></span><div class="combo"><input class="ad" placeholder="type to add" autocomplete="off" spellcheck="false"><div class="list"></div></div></div>
@@ -346,6 +349,24 @@ function build(r){
   for (const el of [sp, ck]) if (el) el.addEventListener("input", changed);
   const onList = () => (E.day.find(d => ck && d.id === ck.value) || {species: []}).species;
   combo(sp, () => [["On this checklist", onList()], ["Unknown", ["bird sp."]], ["Your other species", DATA.species]], changed);
+  // eBird's spelling of a BirdNET name, from the lists the page knows; BirdNET's own when not there
+  const nameKey = s => s.toLowerCase().replace(/grey/g, "gray").replace(/[^a-z]/g, "");
+  const ebName = s => [...onList(), ...DATA.species].find(n => nameKey(n) === nameKey(s)) || s;
+  $(".bn", card).addEventListener("click", async e => {
+    const b = e.target, out = $(".heard", card), { trim, species, checklist } = c.choice();
+    b.disabled = true; out.textContent = "BirdNET is listening…";
+    try {
+      const d = await (await fetch("birdnet", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: r.id, trim, species, checklist }) })).json();
+      out.innerHTML = d.error ? esc(d.error) : `BirdNET, ${fmt(trim[0])} – ${fmt(trim[1])}: ` +
+        (d.species.map(s => { const n = ebName(s.name);
+          return `<button data-n="${esc(n)}" title="best of ${s.windows} × 3 s; click to use this species">${esc(n)} ${Math.round(100 * s.confidence)}%${onList().includes(n) ? " ✓" : ""}</button>`; }).join(" ") || "no bird recognised") +
+        (d.species.some(s => onList().includes(ebName(s.name))) ? " &nbsp;✓ on this checklist" : "") +
+        (species && !species.endsWith(" sp.") && !d.known ? `<br>BirdNET does not know ${esc(species)}` : "");
+    } catch (err) { out.textContent = "BirdNET did not answer: is the review server running?"; }
+    b.disabled = false;
+  });
+  $(".heard", card).addEventListener("click", e => { if (e.target.dataset.n) { sp.value = e.target.dataset.n; changed(); } });
   const showEb = () => {
     card.querySelectorAll("[data-f]").forEach(b => b.classList.toggle("on", eb[b.dataset.f].includes(b.dataset.t)));
     card.querySelectorAll("[data-star]").forEach(b => b.classList.toggle("on", +b.dataset.star <= +eb.rating));

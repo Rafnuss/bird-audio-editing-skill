@@ -293,6 +293,13 @@ def test_review_one_by_one():
         assert (row["sounds"], row["rating"], row["recorder"], row["playback"]) == ("Song; Call", "4", "Phone", "")
 
 
+def test_birdnet_names():
+    from birdnet_check import key
+    assert key("Gray Wren-Warbler") == key("Grey Wren-Warbler")
+    assert key("White-browed Scrub-Robin") == key("White-browed Scrub Robin")
+    assert key("Gray Sunbird") != key("Gray Wren-Warbler")
+
+
 def test_import_phone():
     """New recordings are copied and verified; only those with an identical copy are deleted."""
     with tempfile.TemporaryDirectory() as d:
