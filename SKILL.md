@@ -108,7 +108,7 @@ below: never process into it.
 | handling still audible | `"handling_db": 14`; or a shorter `"trim_s": [start, end]` in seconds |
 | a single thump or tick to remove | `"quiet_s": [[start, end]]` in seconds, ending before the next note: lowered to the background, nothing cut |
 | a stretch to take out (walking, talking) | `"cut_s": [[start, end]]`, `"cut_gap_s": 1.5`: replaced by that much silence, and named in the media note |
-| a low voice under insects or frogs (scops owl) | `"species"` for the group, `"hp"` at most the lowest note / 1.5, `"lp"` just above the call |
+| a low voice under insects or frogs (scops owl) | `"species"` for the group, a light `"hp"`, `"nr_db": 3`, `"lp": 0`. Never a narrow band around the call: it sounds fake |
 | species typed in a comment (unknown sound: `bird sp.`) | `"focal": "bird sp."` |
 | clicks left / bird notes damaged as clicks | `"click_k": 9` / `"declick": 0` |
 | distorted peaks but no clipping detected | `"declip_force": 1` (declips above 0.88 × peak; for soft-limited files rescaled below 0 dBFS) |
