@@ -224,7 +224,8 @@ def test_accept_and_finish():
         p = subprocess.Popen([*review, "serve", out, "--port", "8890"], stdout=subprocess.PIPE, text=True)
         url = p.stdout.readline().split()[1].replace("index.html", "feedback")
         rec = dict(file=os.path.basename(src), species="Eurasian Wren", checklist="S1",
-                   note="", trim=[3.0, 7.5], decision="accept")
+                   note="", trim=[3.0, 7.5], decision="accept", media_note="", sounds=["Song", "Call"], rating=4,
+                   recorder="Phone")
         body = json.dumps(dict(recs=[rec, {**rec, "file": "other.wav", "decision": "skip"}]))
         urllib.request.urlopen(urllib.request.Request(url, body.encode()))
         p.wait(10)
@@ -233,7 +234,9 @@ def test_accept_and_finish():
         assert os.listdir(os.path.join(out, "accepted")) == [rec["file"]]
         assert abs(sf.info(os.path.join(out, "accepted", rec["file"])).duration - 4.5) < 0.01
         row, = __import__("csv").DictReader(open(os.path.join(out, "accepted.csv")))
-        assert row["checklist"] == "S1" and "trimmed 3.0 s at the start and 4.5 s at the end" in row["processing_note"]
+        assert row["checklist"] == "S1" and row["start_s"] == "3.0" and row["end_s"] == "7.5"
+        assert row["media_note"].startswith("Processing: ") and "trimmed" not in row["media_note"]
+        assert (row["sounds"], row["rating"], row["recorder"], row["playback"]) == ("Song; Call", "4", "Phone", "")
 
 
 def test_import_phone():

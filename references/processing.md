@@ -168,7 +168,7 @@ the scripts never trim into it, but check files that were already cropped tightl
 `band_edge`, `clipping`, `bird_band`, `species_group`, `hp`/`lp` (`hz`, `why`), `handling`,
 `clicks`, `tones` (`f0`, `bw`, `prom_db`, `in_bird_band`, `cut_db` if cut), `noise_profile`,
 `nr_passes`, `trim`, `gain_db`, `done` (what was applied, in order) and `processing_note` (the
-text to paste into eBird media notes or xeno-canto Remarks).
+short text for eBird media notes or xeno-canto Remarks, without the trim).
 
 ## Known limits
 

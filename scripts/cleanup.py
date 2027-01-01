@@ -887,12 +887,24 @@ def clean(x, sr, R):
 
 
 def processing_note(R):
-    """One-paragraph declaration for media notes (eBird) or Remarks (xeno-canto)."""
-    nr_ = "no noise reduction" if not any("noise reduction" in d for d in R["done"]) else None
-    parts = [d for d in R["done"]]
-    if nr_:
-        parts.append(nr_)
-    return ("Processing: " + "; ".join(parts) + ". Unedited original kept.").replace("..", ".")
+    """Short declaration for media notes (eBird) or Remarks (xeno-canto): every step that changes the
+    sound, without the trim; the details are in R["done"]."""
+    parts = []
+    for d in R["done"]:
+        if d.startswith("trimmed"):
+            continue
+        if d.startswith("level"):
+            d = "level normalised"
+        elif "handling thump" in d:
+            d = "handling noise lowered"
+        elif d.startswith("noise at"):
+            d = "loud noise lowered"
+        d = re.sub(r" \((?!high-pass|low-pass)[^)]*\)| x1\b|, \d+ dB/oct", "", d)
+        if d not in parts:
+            parts.append(d)
+    if not any("noise reduction" in d for d in parts):
+        parts.append("no noise reduction")
+    return "Processing: " + "; ".join(parts) + "."
 
 
 def public(R):

@@ -36,8 +36,8 @@ same way. Build each source as its own review, or label it with `"source"` in `o
    graininess appears). A second pass only if the first is clean. Listen for watery, warbling or "underwater" artifacts and for a bird that
    loses its soft notes or reverb tail. Less is better than more.
 5. **Declare the processing** with the upload: on eBird, per recording in Manage Media (the media
-   comments field of each asset); on xeno-canto, in Remarks. The text is in `notes.csv` and each
-   report's `processing_note`; for accepted recordings, in `accepted.csv`.
+   comments field of each asset); on xeno-canto, in Remarks. The text is the media note
+   on the review page (each step that changes the sound, without the trim), then in `accepted.csv`.
 6. **The user judges by ear** on the review page before anything is delivered.
 7. **Level: the bird to −3 dBFS** (99.95th percentile) is the starting point (right for ~95 % of files).
    Handling thumps and clicks do not count; if they would then pass −1 dBFS they are lowered
@@ -84,7 +84,7 @@ below: never process into it.
    `python3 $S/scripts/ebird_checklists.py "NAME ON EBIRD" REGION OUT/ebird FILE...` (region code
    such as KE or CH-BE; key in `EBIRD_API_KEY`).
 3. **Build the review**: `$PY $S/scripts/review.py build OUT FILE... --jobs 6 [--title "…"]
-   [--checklists OUT/ebird]`
+   [--checklists OUT/ebird] [--recorder "Google Pixel 9a"]`
    (5–20 s per file). Writes `processed/`, `reports/`, `audacity/`,
    `notes.csv` and `index.html` (layout in the script's docstring).
 4. **Show it.** Serve with `python3 $S/scripts/review.py serve OUT --port 8791` (standard library
@@ -96,9 +96,12 @@ below: never process into it.
    lines.
    Each card suggests a species (from the file name) and, with `--checklists`, the checklist running
    at that time; the user corrects them, drags the blue edges to adjust the suggested trim (around
-   the best passage of the most prominent bird), and clicks **Accept** or **Don't use**.
+   the best passage of the most prominent bird), and clicks **Accept** or **Don't use**. The same card holds eBird's media
+   fields: media note (filled in, editable), additional species, sounds, playback, behaviors, rating
+   and equipment. Leave what the user left empty: never guess them.
 5. **Read `OUT/feedback.json`** (per recording: `id`, `file`, `decision` = accept, skip or empty,
-   `species`, `checklist`, `trim` = [start, end] in s, `trim_moved`, `tags` = the chips ticked, `note`)
+   `species`, `checklist`, `trim` = [start, end] in s, `trim_moved`, `tags` = the chips ticked, `note`, and the
+   eBird fields; `media_note` is empty when the user did not edit it)
    and turn it into `overrides.json` (table below). Explain each change in one line. If the user
    pastes copied feedback in the chat instead, use that.
 6. **Rebuild** with `--overrides overrides.json --iteration 2` into the same OUT, serve again.
@@ -107,8 +110,14 @@ below: never process into it.
    Repeat until every recording is decided. Keep `overrides.json` with the outputs: it is the record of
    the manual decisions.
 7. **Deliver**: `$PY $S/scripts/review.py finish OUT` writes the accepted recordings, cut at the
-   chosen trim, to `OUT/accepted/` and lists them in `OUT/accepted.csv` (file, species, checklist, processing
-   note, comment). When there were no decisions, deliver `processed/`.
+   chosen trim, to `OUT/accepted/` and lists them in `OUT/accepted.csv` (species, checklist, media note and
+   the other eBird fields; an unedited note is written for the final trim). When there were no decisions,
+   deliver `processed/`.
+8. **Upload to eBird** (when the user asks; it publishes the recordings): in the user's Chrome,
+   `https://ebird.org/checklist/<S…>/media`. Check first that the species has no recording of the same
+   moment; if it has, ask. Give the file to the species' own `input[type=file]` (do not click *Add
+   Media*), select the new recording, and fill each field that `accepted.csv` has. Reload the page and
+   check that the recording, note and fields were saved.
 
 ### Feedback → overrides
 `overrides.json` keys match a substring of the file name (`"*"` = all files).

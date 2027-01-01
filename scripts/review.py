@@ -5,15 +5,17 @@ Usage:
   uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib \
       python review.py build OUTDIR FILE [FILE ...] [--overrides overrides.json] [--iteration N]
                                                     [--title TEXT] [--jobs 6] [--checklists DIR]
+                                                    [--recorder "MAKE MODEL"]
       # DIR: checklists.csv and observations.csv from ebird_checklists.py; the page then suggests
-      # a species and checklist for each recording
+      # a species and checklist for each recording. --recorder fills the equipment field
   python3 review.py serve OUTDIR [--port 8791]
       # serves OUTDIR on 127.0.0.1 (next free port if busy; the URL is printed), waits for
       # "Send feedback", writes OUTDIR/feedback.json
       # (+ feedback-<timestamp>.json) and exits 0. Standard library only.
   uv run --with ... python review.py finish OUTDIR
       # after the feedback: writes the accepted recordings, cut where the user set the trim, to
-      # OUTDIR/accepted/ and lists them in accepted.csv (file, species, checklist, processing note)
+      # OUTDIR/accepted/ and lists them in accepted.csv with the species, checklist,
+      # media note and the other eBird fields
 
 OUTDIR gets (the input files are only read):
   index.html                    the review page (open through `serve`: playback needs http)
@@ -43,6 +45,7 @@ from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+EBIRD = ("additional_species", "sounds", "playback", "behaviors", "rating", "recorder", "microphone", "accessories")
 
 
 def species_of(base):
@@ -175,7 +178,7 @@ def work(args):
     return info
 
 
-def build(out, files, ov=None, iteration=1, title=None, jobs=6, checklists=None):
+def build(out, files, ov=None, iteration=1, title=None, jobs=6, checklists=None, recorder=""):
     for d in ("audio", "img", "reports", "audacity", "processed"):
         os.makedirs(os.path.join(out, d), exist_ok=True)
     todo = []
@@ -186,10 +189,12 @@ def build(out, files, ov=None, iteration=1, title=None, jobs=6, checklists=None)
         todo.append((i, p, ov, out))
     with ProcessPoolExecutor(max_workers=max(1, jobs)) as ex:
         recs = list(ex.map(work, todo))
+    names = []
     if checklists:
         sys.path.insert(0, HERE)
         import ebird_checklists as eb
         lists = eb.load(checklists)
+        names = sorted({s for c in lists for s in c["species"]})
         for r in recs:
             r["ebird"] = eb.suggest(r["file"], r["species"], lists)
             r["ebird"]["species"] = overrides_for(r["file"], ov)["focal"] or r["ebird"]["species"]
@@ -199,6 +204,7 @@ def build(out, files, ov=None, iteration=1, title=None, jobs=6, checklists=None)
         for r in recs:
             w.writerow([r["file"], r["proc"]["processing_note"]])
     data = dict(iteration=iteration, title=title or "Recording cleanup review", recs=recs,
+                species=names, recorder=recorder,
                 built=time.strftime("%Y-%m-%d %H:%M"), overrides=ov or {})
     tpl = open(os.path.join(HERE, "review_template.html"), encoding="utf-8").read()
     html = tpl.replace("/*__DATA__*/null", json.dumps(data, ensure_ascii=False, default=float))
@@ -238,9 +244,10 @@ def finish(out, jobs=4):
         notes = list(ex.map(finish_one, [(b["files"][r["file"]], r, b["overrides"], out) for r in recs]))
     with open(os.path.join(out, "accepted.csv"), "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["file", "species", "checklist", "start_s", "end_s", "processing_note", "comment"])
-        w.writerows([r["file"], r["species"], r["checklist"], *r["trim"], n, r["note"]]
-                    for r, n in zip(recs, notes))
+        w.writerow(["file", "species", "checklist", "start_s", "end_s", "media_note", *EBIRD, "comment"])
+        w.writerows([r["file"], r["species"], r["checklist"], *r["trim"], r.get("media_note") or n,
+                     *("; ".join(v) if isinstance(v, list) else v for v in (r.get(k, "") for k in EBIRD)), r["note"]]
+                    for r, n in zip(recs, notes))      # an unedited note follows the final trim
     print(f"{len(recs)} accepted recordings -> {os.path.join(out, 'accepted')}")
 
 
@@ -296,7 +303,7 @@ def main(argv):
     if argv[0] == "finish":
         finish(out)
         return 0
-    flags = {"--overrides", "--iteration", "--title", "--jobs", "--checklists"}
+    flags = {"--overrides", "--iteration", "--title", "--jobs", "--checklists", "--recorder"}
     files, skip = [], False
     for a in argv[2:]:
         if skip:
@@ -314,7 +321,7 @@ def main(argv):
         with open(opt("--overrides")) as fh:
             ov = json.load(fh)
     build(out, files, ov, int(opt("--iteration", 1)), opt("--title"), int(opt("--jobs", 6)),
-          opt("--checklists"))
+          opt("--checklists"), opt("--recorder", ""))
     return 0
 
 
