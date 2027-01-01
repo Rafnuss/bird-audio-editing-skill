@@ -92,10 +92,17 @@ button.on{background:var(--accent);border-color:var(--accent);color:#06121c}
 .eb textarea{min-height:34px}
 .stars button{background:none;border:0;padding:0 2px;font-size:20px;line-height:1;color:#555d68}
 .stars button.on{color:var(--warn)}
-.card.accept{border-left:4px solid var(--good)}
-.card.skip{border-left:4px solid var(--bad)}
-.dec .yes.on{background:var(--good);border-color:var(--good)}
-.dec .no.on{background:var(--bad);border-color:var(--bad)}
+.end{display:flex;gap:10px;margin:12px 0 0 102px}
+.end button{padding:8px 18px;font-size:14px}
+.end .yes{background:var(--good);border-color:var(--good);color:#06121c;font-weight:600}
+.end .no{margin-left:auto}
+.state{display:none}
+.card.sent>*{display:none}
+.card.sent>.ctop{display:flex}
+.card.sent>.state{display:flex;gap:12px;align-items:center;margin-top:4px;color:var(--good)}
+.it{margin-left:9px;font-size:12px;font-weight:500;color:var(--accent)}
+.asked{margin-top:6px;color:var(--warn);font-size:13px}
+.cutout{position:absolute;top:0;bottom:0;background:#14161aee;color:var(--muted);font-size:11px;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .fb{margin:10px 0 0 102px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
 .chips button{font-size:12px;padding:2px 9px;border-radius:12px}
@@ -104,14 +111,13 @@ textarea:focus{outline:1px solid #3d5a73}
 details{margin:8px 0 0 102px;color:var(--muted);font-size:12.5px}
 details pre{white-space:pre-wrap;background:#13161a;border:1px solid var(--line);border-radius:6px;padding:8px;color:#cfd4da;font-size:12px}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2a3038;border:1px solid #3b424c;padding:8px 14px;border-radius:8px;display:none;z-index:30;max-width:80vw}
-@media (max-width:700px){.row{grid-template-columns:1fr}.taxis,.ctl,.dec,.eb,.fb,details{margin-left:0}}
+@media (max-width:700px){.row{grid-template-columns:1fr}.taxis,.ctl,.dec,.eb,.fb,.end,details{margin-left:0}}
 </style>
 </head>
 <body>
 <header>
   <div class="hrow">
     <h1 id="title">Recording cleanup review</h1>
-    <span class="sub" id="subt"></span>
     <span style="flex:1"></span>
     <div class="legend">
       <span><i style="border:2px solid var(--accent);border-width:0 2px"></i>trim (drag)</span>
@@ -123,8 +129,6 @@ details pre{white-space:pre-wrap;background:#13161a;border:1px solid var(--line)
       <span><i style="border-top:2px dotted var(--tone);height:0"></i>tone cut</span>
     </div>
     <span class="sub" id="count"></span>
-    <button id="copyall" title="Copy every note, to paste into the chat">Copy feedback</button>
-    <button id="send" class="on" title="Save feedback.json for Claude (needs review.py serve)">Send feedback</button>
   </div>
 </header>
 <main>
@@ -133,7 +137,7 @@ details pre{white-space:pre-wrap;background:#13161a;border:1px solid var(--line)
 </main>
 <div class="toast" id="toast"></div>
 <script>
-const DATA = /*__DATA__*/null;
+let DATA = { recs: [], decisions: {}, species: [], recorder: "" };
 const $ = (s, el=document) => el.querySelector(s);
 const fmt = s => { s = Math.max(0, s); const m = Math.floor(s/60); return m + ":" + (s - m*60).toFixed(1).padStart(4, "0"); };
 const store = { get(k){ try { return localStorage.getItem(k) || ""; } catch(e){ return ""; } },
@@ -148,16 +152,13 @@ const SOUNDS = ["Song", "Call", "Flight Song", "Flight Call", "Mechanical sound"
 const BEHAVIORS = ["Foraging or eating", "Flying", "Carrying food", "Feeding young",
                    "Courtship, display, or copulation", "Nest building", "Preening, scratching, or bathing"];
 
-$("#title").textContent = DATA.title;
-document.title = DATA.title;
-$("#subt").textContent = `Iteration ${DATA.iteration} · ${DATA.recs.length} recordings · built ${DATA.built}`;
 $("#intro").innerHTML = `<b>How to use:</b> <b>Original / Processed</b> buttons (or <kbd>1</kbd> <kbd>2</kbd>, <kbd>X</kbd>, or a row's
   label) switch version at the same moment, while playing or paused; the version you hear is outlined, the other dimmed.
   Click a spectrogram to play that version from that point. <kbd>Space</kbd> play/pause; <kbd>←</kbd>/<kbd>→</kbd> 2&nbsp;s.
   Both rows are played and drawn at the <i>same loudness</i>, so you hear only what the cleaning changed.<br>
   <b>Trim</b>: drag the blue edges on any spectrogram;
   Play plays the part you keep. For each recording, check the suggested trim, species and
-  checklist, fill in what you know of the eBird fields, and <b>Accept</b>, or choose <b>Don't use</b>, or tick chips and comment to have it changed. Then <b>Send feedback</b> (or Copy feedback and paste it in the chat).`;
+  checklist and fill in what you know of the eBird fields. Then, at the bottom of its card: <b>Accept</b> (a comment or chip is applied first, then it is finished), <b>Ask for changes</b> (it comes back here), or <b>Don't use</b>. Each recording is sent at once; you have about 20 seconds to undo.`;
 
 const cards = [];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -197,6 +198,7 @@ function overlay(spec, r, kind){
   const step = r.fmax <= 4000 ? 1000 : r.fmax <= 10000 ? 2000 : 4000;
   for (let f = step; f < r.fmax; f += step)
     spec.insertAdjacentHTML("beforeend", `<span class="fl" style="bottom:${fy(f)}">${f/1000} kHz</span>`);
+  for (const [a,b] of r.cuts) spec.insertAdjacentHTML("beforeend", `<div class="cutout" style="left:${pct(a)};width:${pct(b-a)}">cut out</div>`);
   spec.insertAdjacentHTML("beforeend", `<div class="ph"></div><div class="trim" data-t="0" style="left:0"></div><div class="trim" data-t="1" style="right:0"></div>
     <div class="edge" data-e="0" title="drag: start"></div><div class="edge" data-e="1" title="drag: end"></div>`);
 }
@@ -244,14 +246,17 @@ function build(r){
   const tags = issues(r).map(([c,t]) => `<span class="${c}">${t}</span>`).join("");
   const key = "fb_" + r.file;
   const saved = JSON.parse(store.get(key) || "{}");
+  const same = saved.iteration === r.iteration, tags0 = same && saved.tags || [];   // trim, chips and comment belong to one iteration
   card.innerHTML = `
-    <div class="ctop"><h2><span class="n">#${r.id}</span>${r.species}</h2>
+    <div class="ctop"><h2><span class="n">#${r.id}</span>${r.species}${r.iteration > 1 ? `<span class="it">iteration ${r.iteration}</span>` : ""}</h2>
       <span class="meta">${r.source ? `<b class="src">${r.source}</b> · ` : ""}${r.when} · ${r.where} · ${fmt(r.dur)}</span></div>
+    <div class="state"><span></span><button data-d="">Undo</button></div>
+    ${r.asked ? `<div class="asked">You asked: ${esc(r.asked)}</div>` : ""}
     <div class="tags">${tags}</div>
     <div class="tags"><b class="meta">Processing:</b> ${fixTags(r.proc, "fix")}</div>
     <div class="pair">
       ${KINDS.map(k => `<div class="row"><div class="lab" data-k="${k}"><b>${LABEL[k][0]}<span class="k">${KINDS.indexOf(k) + 1}</span></b>${LABEL[k][1]}</div>
-        <div class="spec" data-k="${k}"><img loading="lazy" alt="${k} spectrogram" src="img/${r.id}_${k}.jpg"></div></div>`).join("")}
+        <div class="spec" data-k="${k}"><img loading="lazy" alt="${k} spectrogram" src="img/${r.id}_${k}.jpg?${r.iteration}"></div></div>`).join("")}
       <div class="taxis"></div>
     </div>
     <div class="ctl">
@@ -265,7 +270,6 @@ function build(r){
       <label>Species<div class="combo"><input class="sp" placeholder="type to search" autocomplete="off" spellcheck="false"><div class="list"></div></div></label>
       ${r.ebird ? `<label>eBird checklist<select class="ck"><option value="">none</option>${r.ebird.day.map(d =>
         `<option value="${d.id}">${d.start}–${d.end} · ${esc(d.loc)} · ${d.species.length} species</option>`).join("")}</select></label>` : ""}
-      <button class="yes" data-d="accept">✓ Accept</button><button class="no" data-d="skip">Don't use</button>
       <div class="info"></div></div>
     <div class="eb">
       <span>Media note</span><textarea class="mn" spellcheck="false" title="Empty it to get the automatic note back"></textarea>
@@ -276,8 +280,9 @@ function build(r){
       <span>Rating</span><div class="stars">${[1,2,3,4,5].map(n => `<button data-star="${n}" title="${n} of 5">★</button>`).join("")}</div>
       <span>Equipment</span><div class="eq"><input data-q="recorder" placeholder="Recorder"><input data-q="microphone" placeholder="External microphone"><input data-q="accessories" placeholder="Accessories, e.g. parabola"></div>
     </div>
-    <div class="fb"><div class="chips">${CHIPS.map(t => `<button data-chip="${t}" class="${(saved.tags||[]).includes(t) ? "on" : ""}">${t}</button>`).join("")}</div>
+    <div class="fb"><div class="chips">${CHIPS.map(t => `<button data-chip="${t}" class="${tags0.includes(t) ? "on" : ""}">${t}</button>`).join("")}</div>
       <textarea class="cm" placeholder="Feedback on #${r.id} ${r.species} (times help: 'thump at 0:12 still there')"></textarea></div>
+    <div class="end"><button class="yes" data-d="accept">✓ Accept</button><button data-d="change">↻ Ask for changes</button><button class="no" data-d="skip">Don't use</button></div>
     <details><summary>Settings</summary><pre></pre></details>`;
   const specs = card.querySelectorAll(".spec");
   specs.forEach(sp => overlay(sp, r, sp.dataset.k));
@@ -289,25 +294,22 @@ function build(r){
   const st = r.dur > 120 ? 20 : r.dur > 60 ? 10 : r.dur > 20 ? 5 : 2;
   for (let s = 0; s <= r.dur; s += st) ax.insertAdjacentHTML("beforeend", `<span style="left:${100*s/r.dur}%">${fmt(s).replace(/\.0$/, "")}</span>`);
   const ta = $(".cm", card);
-  ta.value = saved.note || "";
-  const c = { r, card, buf: {}, loading: null, specs, ta, tags: new Set(saved.tags || []) };
-  // a decision holds for the processing it was made on: a rebuild that changes it asks again
-  const made = r.proc.processing_note + r.proc.trim;
+  ta.value = same && saved.note || "";
+  const c = { r, card, buf: {}, loading: null, specs, ta, tags: new Set(tags0) };
   const E = r.ebird || {day: []}, sp = $(".sp", card), ck = $(".ck", card);
   sp.value = saved.species || E.species || "";
   if (ck) ck.value = saved.checklist ?? E.checklist;
-  c.decision = saved.made === made ? saved.decision || "" : "";
-  c.cut = [...(saved.made === made && saved.trim || r.proc.trim)];
+  c.cut = [...(same && saved.trim || r.proc.trim)];
   const auto = r.proc.processing_note, mn = $(".mn", card), pb = $(".pb", card), eq = card.querySelectorAll("[data-q]");
   const eb = { additional_species: saved.additional_species || [], sounds: saved.sounds || [], behaviors: saved.behaviors || [], rating: saved.rating || "" };
   mn.value = saved.media_note || auto;
   pb.value = saved.playback || "";
   eq.forEach(i => i.value = saved[i.dataset.q] ?? (i.dataset.q === "recorder" ? DATA.recorder : ""));
   // media_note is empty while unedited: `finish` then writes the note for the final trim
-  c.choice = () => ({ decision: c.decision, trim: c.cut, species: sp.value.trim(), checklist: ck ? ck.value : "",
+  c.choice = () => ({ trim: c.cut, species: sp.value.trim(), checklist: ck ? ck.value : "",
     media_note: mn.value.trim() === auto ? "" : mn.value.trim(), ...eb, playback: pb.value,
     ...Object.fromEntries([...eq].map(i => [i.dataset.q, i.value.trim()])) });
-  const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags], made, ...c.choice()}));
+  const save = () => store.set(key, JSON.stringify({note: ta.value, tags: [...c.tags], iteration: r.iteration, ...c.choice()}));
   const show = () => {
     const d = E.day.find(d => ck && d.id === ck.value), info = [];
     if (d) info.push(`<a href="https://ebird.org/checklist/${d.id}" target="_blank">${d.id}</a>` + (d.id === E.checklist ? ` ${E.why}` : ""));
@@ -316,9 +318,6 @@ function build(r){
     else if (d && sp.value && !d.species.includes(sp.value.trim())) info.push("<b>species not on this checklist</b>");
     else if (d && !sp.value) info.push("<b>no species suggestion: choose one</b>");
     $(".info", card).innerHTML = info.join(" · ");
-    card.classList.toggle("accept", c.decision === "accept"); card.classList.toggle("skip", c.decision === "skip");
-    card.querySelectorAll("[data-d]").forEach(b => b.classList.toggle("on", b.dataset.d === c.decision));
-    $("#count").textContent = `${cards.filter(c => c.decision).length} of ${DATA.recs.length} decided`;
   };
   const showCut = () => {
     const [a, b] = c.cut, pct = s => (100 * s / r.dur) + "%";
@@ -328,7 +327,7 @@ function build(r){
     });
     $(".cut", card).textContent = `${fmt(a)} – ${fmt(b)} (${(b - a).toFixed(1)} s)`;
   };
-  const setCut = cut => { c.cut = cut; c.decision = ""; showCut(); save(); show(); };
+  const setCut = cut => { c.cut = cut; showCut(); save(); };
   card.querySelectorAll(".edge").forEach(h => {
     h.addEventListener("click", e => e.stopPropagation());
     h.addEventListener("pointerdown", e => { e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add("drag"); });
@@ -343,11 +342,10 @@ function build(r){
   $('[data-c="reset"]', card).addEventListener("click", () => setCut([...r.proc.trim]));
   $('[data-c="all"]', card).addEventListener("click", () => setCut([0, r.dur]));
   showCut();
-  const changed = () => { c.decision = ""; save(); show(); };
+  const changed = () => { save(); show(); };
   for (const el of [sp, ck]) if (el) el.addEventListener("input", changed);
   const onList = () => (E.day.find(d => ck && d.id === ck.value) || {species: []}).species;
   combo(sp, () => [["On this checklist", onList()], ["Unknown", ["bird sp."]], ["Your other species", DATA.species]], changed);
-  // the other eBird fields describe the recording and do not undo a decision
   const showEb = () => {
     card.querySelectorAll("[data-f]").forEach(b => b.classList.toggle("on", eb[b.dataset.f].includes(b.dataset.t)));
     card.querySelectorAll("[data-star]").forEach(b => b.classList.toggle("on", +b.dataset.star <= +eb.rating));
@@ -367,9 +365,26 @@ function build(r){
   for (const el of [mn, pb, ...eq]) el.addEventListener("input", save);
   mn.addEventListener("blur", () => { if (!mn.value.trim()) { mn.value = auto; save(); } });
   showEb();
-  card.querySelectorAll("[data-d]").forEach(b => b.addEventListener("click", () => {
-    if (b.dataset.d === "accept" && !sp.value.trim()) { toast("Choose the species first"); sp.focus(); return; }
-    c.decision = c.decision === b.dataset.d ? "" : b.dataset.d; save(); show(); }));
+  card.querySelectorAll("[data-d]").forEach(b => b.addEventListener("click", async () => {
+    const d = b.dataset.d, note = ta.value.trim();
+    if (d === "accept" && !sp.value.trim()) { toast("Choose the species first"); sp.focus(); return; }
+    if (d === "change" && !note && !c.tags.size) { toast("Say what to change: a comment or a chip"); ta.focus(); return; }
+    if (P.c === c) pause();
+    try {
+      const res = await fetch("decide", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: r.id, file: r.file, iteration: r.iteration, decision: d, ...c.choice(), tags: [...c.tags], note }) });
+      if (!res.ok) toast("This recording is already being processed");
+    } catch (e) { toast("Not saved: the review server is not running"); }
+    sync();
+  }));
+  c.status = d => {
+    card.classList.toggle("sent", !!d);
+    if (!d) return;
+    const more = d.note || d.tags.length;
+    $(".state span", card).textContent = { accept: more ? "Accepted: your comment is applied first" : "Accepted", change: "Changes asked: it will come back here",
+      skip: "Not used" }[d.decision] + (d.taken ? " · being processed" : "");
+    $(".state button", card).style.display = d.taken ? "none" : "";
+  };
   ta.addEventListener("input", save);
   card.querySelectorAll("[data-chip]").forEach(b => b.addEventListener("click", () => {
     const t = b.dataset.chip; c.tags.has(t) ? c.tags.delete(t) : c.tags.add(t); b.classList.toggle("on", c.tags.has(t)); save(); }));
@@ -396,7 +411,7 @@ function ac(){
 }
 function load(c){
   if (!c.loading) c.loading = Promise.all(KINDS.map(async k => {
-    const res = await fetch(`audio/${c.r.id}_${k}.wav`);
+    const res = await fetch(`audio/${c.r.id}_${k}.wav?${c.r.iteration}`);
     if (!res.ok) throw new Error(res.status);
     c.buf[k] = await ac().decodeAudioData(await res.arrayBuffer());
   })).catch(e => { c.loading = null; throw e; });
@@ -471,6 +486,8 @@ function mark(){
 function tick(){
   if (P.c) {
     const c = P.c, t = now();
+    const gap = P.playing && c.r.cuts.find(([a, b]) => t > a + 0.1 && t < b - 0.1);
+    if (gap) play(c, P.k, gap[1], true);             // the silence left in the final file is not played here
     const left = (100 * t / c.r.dur) + "%";
     c.specs.forEach(sp => sp.querySelector(".ph").style.left = left);
     $(".time", c.card).textContent = `${LABEL[P.k][0].toLowerCase()} · ${fmt(t)} / ${fmt(c.r.dur)}${P.playing ? "" : " (paused)"}`;
@@ -488,37 +505,31 @@ document.addEventListener("keydown", e => {
   else if (e.key === "ArrowLeft") { e.preventDefault(); play(P.c, P.k, Math.max(0, now() - 2), true); }
 });
 
-function collect(){
-  return { iteration: DATA.iteration, built: DATA.built, sent: new Date().toISOString(),
-    recs: cards.map(c => ({ id: c.r.id, file: c.r.file, name: c.r.species, ...c.choice(),
-      trim_moved: String(c.cut) !== String(c.r.proc.trim),
-      tags: [...c.tags], note: c.ta.value.trim() })) };
-}
 function toast(msg, ms=2800){ const t = $("#toast"); t.innerHTML = msg; t.style.display = "block"; setTimeout(() => t.style.display = "none", ms); }
-$("#copyall").addEventListener("click", async () => {
-  const fb = collect();
-  const lines = fb.recs.filter(r => r.note || r.tags.length || r.decision).map(r => `#${r.id} ${r.name}: ${[r.decision && `${r.decision} (${[r.species, r.checklist].filter(Boolean).join(", ")})`, r.tags.join(", "), r.note].filter(Boolean).join(" — ")}`);
-  const text = `Feedback on iteration ${DATA.iteration}:\n` + (lines.length ? lines.join("\n") : "(no notes)");
-  let ok = false;
-  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
-  if (!ok) { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select();
-             try { ok = document.execCommand("copy"); } catch (e) {} t.remove(); }
-  toast(ok ? `Copied ${lines.length} note(s): paste them in the chat` : "Copy failed: select the notes by hand");
-});
-$("#send").addEventListener("click", async () => {
-  const fb = collect();
-  try {
-    const r = await fetch("feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fb) });
-    if (!r.ok) throw new Error(r.status);
-    toast("Sent: feedback.json saved for Claude. You can close this page.", 5000);
-  } catch (e) {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(fb, null, 1)], { type: "application/json" }));
-    toast(`The local server is not running. <a style="color:var(--accent)" download="feedback.json" href="${url}">Download feedback.json</a> into the review folder, or use Copy feedback.`, 9000);
+// The page follows the server: finished recordings leave, new ones and new iterations come in, the
+// others are not touched.
+async function sync(){
+  let s;
+  try { s = await (await fetch("state")).json(); }
+  catch (e) { $("#count").textContent = "the review server is not running"; return; }
+  DATA = { species: [], ...s };
+  $("#title").textContent = document.title = s.title;
+  for (const c of [...cards]) {
+    const r = s.recs.find(r => r.id === c.r.id);
+    if (r && r.iteration === c.r.iteration) continue;
+    if (P.c === c) { stopSrc(0.02); P.playing = false; P.c = null; }
+    c.card.remove(); cards.splice(cards.indexOf(c), 1);
   }
-});
-
-const list = $("#list");
-for (const r of DATA.recs) list.appendChild(build(r));
+  for (const r of s.recs) if (!cards.some(c => c.r.id === r.id)) {
+    const el = build(r), next = cards.filter(c => c.r.id > r.id).sort((a, b) => a.r.id < b.r.id ? -1 : 1)[0];
+    $("#list").insertBefore(el, next ? next.card : null);
+  }
+  for (const c of cards) c.status(s.decisions[c.r.id]);
+  const busy = Object.keys(s.decisions).length;
+  $("#count").textContent = `${s.recs.length - busy} to review · ${busy} being processed · ${s.done} finished`;
+}
+sync();
+setInterval(sync, 3000);
 requestAnimationFrame(tick);
 </script>
 </body>

@@ -23,7 +23,7 @@ order 4 = 48 dB/octave (high-cut). The level at the cut-off frequency is −6 dB
 ## Order of operations
 
 declip → click repair → low-cut and high-cut → local low-cut on handling bursts →
-band-cuts on steady tones → noises marked by hand (`quiet_s`) → noise reduction → trim and fades → level.
+band-cuts on steady tones → noises marked by hand (`quiet_s`) → noise reduction → trim and fades → stretches taken out (`cut_s`) → level.
 
 This follows restoration practice (deepest damage first, broadband noise reduction last, the
 noise profile taken after the filters) as summarised in practice.md §1.
@@ -159,7 +159,7 @@ the scripts never trim into it, but check files that were already cropped tightl
 ## Things it does not do (on purpose)
 
 - No spectral editing of single events (a cough, a car): do it by hand in Audacity
-  (audacity.md §5), and declare it. `quiet_s` lowers a thump marked by hand to the background.
+  (audacity.md §5), and declare it. `quiet_s` lowers a thump marked by hand to the background; `cut_s` takes a stretch out and leaves `cut_gap_s` of silence.
 - No de-reverberation, no AI tools, no bandwidth extension, no splicing.
 - No removal of other species, rain or broad insect choruses.
 

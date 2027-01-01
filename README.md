@@ -36,8 +36,7 @@ A local page shows the original and processed versions as spectrograms, plays th
 loudness and switches between them at the same moment (keys 1/2), with marks for everything
 that was detected. Each recording comes with a suggested species and eBird checklist (your public
 checklists, matched by time) and a suggested trim around the bird, with edges to drag; accept it or
-leave it out. `review.py finish` cuts the accepted recordings and lists them in `accepted.csv`. Feedback chips and notes go back to Claude, which turns them into per-file
-settings (`overrides.json`) and rebuilds.
+leave it out. Each recording goes on its own: Claude applies its comment first, then finishes an accepted one (`accepted/`, `accepted.csv`) or puts a changed one back on the page as the next iteration, while you go on with the others.
 
 ## Audacity
 
@@ -67,11 +66,13 @@ python3 scripts/import_phone.py copy sounds/                # new Merlin recordi
 python3 scripts/import_phone.py delete sounds/              # list what can be deleted there; --yes deletes
 $PY scripts/cleanup.py analyze IN.wav                       # what it detects, as JSON
 $PY scripts/cleanup.py clean IN.wav OUT.wav --set nr_db=5 --report OUT.json
-$PY scripts/review.py build review-1 sounds/*.wav --jobs 6  # processed files + review page
-python3 scripts/ebird_checklists.py "Your Name" KE review-1/ebird sounds/*.wav   # then build with --checklists review-1/ebird
+$PY scripts/review.py add review-1 sounds/*.wav --open 10   # process 10 recordings for the review page
+python3 scripts/ebird_checklists.py "Your Name" KE review-1/ebird sounds/*.wav   # then add with --checklists review-1/ebird
 python3 scripts/review.py serve review-1 --port 8791        # open the printed URL
-$PY scripts/review.py finish review-1                       # the accepted recordings, cut at the chosen trim
-python3 scripts/audacity.py recipe review-1/reports/01.json
+python3 scripts/review.py wait review-1                     # print the next decisions
+$PY scripts/review.py redo review-1 002                     # again with overrides.json, as the next iteration
+$PY scripts/review.py finish review-1 001                   # an accepted recording, cut at the chosen trim
+python3 scripts/audacity.py recipe review-1/reports/001.json
 $PY scripts/recover_crops.py crops/ originals/ recovered/   # 16-bit crops -> float, peaks restored
 python3 scripts/by_checklist.py checklists.csv review-1/processed by-checklist/
 ```
@@ -82,7 +83,7 @@ python3 scripts/by_checklist.py checklists.csv review-1/processed by-checklist/
 SKILL.md                      instructions Claude follows
 scripts/import_phone.py       copy Merlin recordings from an Android phone, verify, free the space
 scripts/cleanup.py            detection and repair
-scripts/review.py             batch processing + the A/B review page, feedback server
+scripts/review.py             processing + the A/B review page, one recording at a time
 scripts/review_template.html  the review page
 scripts/ebird_checklists.py   fetch your eBird checklists and suggest checklist and species
 scripts/audacity.py           Audacity recipe, macro and mod-script-pipe control (standard library only)

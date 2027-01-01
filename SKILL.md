@@ -74,7 +74,7 @@ below: never process into it.
 
 1. **Inputs and output folder.** List the files (WAV/FLAC; mono or stereo; any rate or bit
    depth, kept on output). Choose an output folder outside the source. Ask which recordings if
-   there are many; 5–15 per review round works well. If the files are crops the user exported
+   there are many; about 10 open at a time works well. If the files are crops the user exported
    at 16/24-bit from 32-bit float originals, ask for the originals and recover the crops first:
    the export hard-clipped peaks the originals still hold (see "Crops from float originals").
 2. **Look first** (optional, for one or two files): `$PY $S/scripts/cleanup.py analyze FILE.wav`.
@@ -83,41 +83,15 @@ below: never process into it.
    For recordings that go to eBird, fetch the user's public checklists of those days first:
    `python3 $S/scripts/ebird_checklists.py "NAME ON EBIRD" REGION OUT/ebird FILE...` (region code
    such as KE or CH-BE; key in `EBIRD_API_KEY`).
-3. **Build the review**: `$PY $S/scripts/review.py build OUT FILE... --jobs 6 [--title "…"]
-   [--checklists OUT/ebird] [--recorder "Google Pixel 9a"]`
-   (5–20 s per file). Writes `processed/`, `reports/`, `audacity/`,
-   `notes.csv` and `index.html` (layout in the script's docstring).
-4. **Show it.** Serve with `python3 $S/scripts/review.py serve OUT --port 8791` (standard library
-   only; it exits after the user clicks *Send feedback*). In the Claude desktop app add a
-   `.claude/launch.json` entry that runs this command and open it with `preview_start`; elsewhere
-   run it in the background and give the URL. The page plays original / processed at the
-   same loudness (keys 1/2 switch at the same moment, X toggles), with overlays for trim,
-   clipping (red), clicks (white), handling (yellow), noise profile (green), bird band and filter
-   lines.
-   Each card suggests a species (from the file name) and, with `--checklists`, the checklist running
-   at that time; the user corrects them, drags the blue edges to adjust the suggested trim (around
-   the best passage of the most prominent bird), and clicks **Accept** or **Don't use**. The same card holds eBird's media
-   fields: media note (filled in, editable), additional species, sounds, playback, behaviors, rating
-   and equipment. Leave what the user left empty: never guess them.
-5. **Read `OUT/feedback.json`** (per recording: `id`, `file`, `decision` = accept, skip or empty,
-   `species`, `checklist`, `trim` = [start, end] in s, `trim_moved`, `tags` = the chips ticked, `note`, and the
-   eBird fields; `media_note` is empty when the user did not edit it)
-   and turn it into `overrides.json` (table below). Explain each change in one line. If the user
-   pastes copied feedback in the chat instead, use that.
-6. **Rebuild** with `--overrides overrides.json --iteration 2` into the same OUT, serve again.
-   Carry a trim the user moved into `overrides.json` as `trim_s`, or the rebuild suggests its own.
-   Decisions are kept for recordings whose processing did not change; the others are asked again.
-   Repeat until every recording is decided. Keep `overrides.json` with the outputs: it is the record of
-   the manual decisions.
-7. **Deliver**: `$PY $S/scripts/review.py finish OUT` writes the accepted recordings, cut at the
-   chosen trim, to `OUT/accepted/` and lists them in `OUT/accepted.csv` (species, checklist, media note and
-   the other eBird fields; an unedited note is written for the final trim). When there were no decisions,
-   deliver `processed/`.
-8. **Upload to eBird** (when the user asks; it publishes the recordings): in the user's Chrome,
-   `https://ebird.org/checklist/<S…>/media`. Check first that the species has no recording of the same
-   moment; if it has, ask. Give the file to the species' own `input[type=file]` (do not click *Add
-   Media*), select the new recording, and fill each field that `accepted.csv` has. Reload the page and
-   check that the recording, note and fields were saved.
+3. **Put recordings on the page**: `$PY $S/scripts/review.py add OUT FILE... --open 10 [--title "…"] [--checklists OUT/ebird] [--recorder "Google Pixel 9a"]` (5–20 s per file, 4 at a time). Files already in OUT are skipped, so the same command with the whole folder tops the page up. Layout of OUT: the script's docstring.
+4. **Serve it** in the background: `python3 $S/scripts/review.py serve OUT --port 8791`, and give the URL. It runs until stopped and the page updates itself. In the Claude desktop app, a `.claude/launch.json` entry that runs this command can be opened with `preview_start`. The page plays original / processed at the same loudness (keys 1/2 switch at the same moment, X toggles), with overlays for trim, clipping (red), clicks (white), handling (yellow), noise profile (green), bird band and filter lines. Each card suggests a species (from the file name), the checklist running at that time and a trim around the best passage of the most prominent bird; the user corrects them and fills in what they know of eBird's media fields (media note, additional species, sounds, playback, behaviors, rating, equipment). Never guess a field the user left empty.
+5. **Wait for decisions**: run `python3 $S/scripts/review.py wait OUT` in the background. It ends when the user has decided on something and prints one JSON line per recording: `id`, `file`, `decision`, `species`, `checklist`, `trim`, `tags` (chips), `note` and the eBird fields. Handle each recording on its own, then wait again; nobody waits for the rest of a batch.
+6. **Handle each one**, its comment and chips first, whatever the decision. Put them in `OUT/overrides.json` (table below; the record of the manual decisions) and look at the result on a spectrogram. Comments about the species, or about the page, are not processing.
+   - **change**: `$PY $S/scripts/review.py redo OUT ID...`. The card comes back as the next iteration, with the trim the user set.
+   - **accept**: `$PY $S/scripts/review.py finish OUT ID...`, which applies `overrides.json`, writes `OUT/accepted/<file>` cut at the user's trim and adds it to `OUT/accepted.csv`, with a media note for the final processing unless the user wrote one. Then upload it (7). If the comment cannot be applied as asked, `redo` instead and say why.
+   - **skip**: `finish` too; it only leaves the page.
+   Afterwards top the page up with `add … --open 10`, and say in a line or two what was done.
+7. **Upload to eBird** (it publishes the recording; only when the user said that accepted recordings are to be uploaded): in the user's Chrome, `https://ebird.org/checklist/<S…>/media`. Check first that the species has no recording of the same moment; if it has, ask. If the species is not on the checklist, ask. Give the file to the species' own `input[type=file]` (do not click *Add Media*; at most 10 MB per call), select the new recording, and fill each field that `accepted.csv` has. Reload the page and check that the recording, note and fields were saved.
 
 ### Feedback → overrides
 `overrides.json` keys match a substring of the file name (`"*"` = all files).
@@ -133,12 +107,13 @@ below: never process into it.
 | tone cut hurts the bird | `"notch": 0` |
 | handling still audible | `"handling_db": 14`; or a shorter `"trim_s": [start, end]` in seconds |
 | a single thump or tick to remove | `"quiet_s": [[start, end]]` in seconds, ending before the next note: lowered to the background, nothing cut |
+| a stretch to take out (walking, talking) | `"cut_s": [[start, end]]`, `"cut_gap_s": 1.5`: replaced by that much silence, and named in the media note |
+| a low voice under insects or frogs (scops owl) | `"species"` for the group, `"hp"` at most the lowest note / 1.5, `"lp"` just above the call |
 | species typed in a comment (unknown sound: `bird sp.`) | `"focal": "bird sp."` |
 | clicks left / bird notes damaged as clicks | `"click_k": 9` / `"declick": 0` |
 | distorted peaks but no clipping detected | `"declip_force": 1` (declips above 0.88 × peak; for soft-limited files rescaled below 0 dBFS) |
 | too quiet / too loud | `"target_db": -1` / `-6` |
 | wrong species group (owl taken as handling) | `"species": "barn owl"` |
-| skip a file | `"skip": true` |
 
 All settings, defaults and the detection logic: references/processing.md.
 

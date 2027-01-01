@@ -212,27 +212,73 @@ def test_quiet_noise():
     assert z[3 * SR:int(3.3 * SR)].std() < 0.012 and len(z) == len(x)
 
 
-def test_accept_and_finish():
-    """Feedback sent from the page; the accepted recording is cut where the user set the trim."""
+def test_cut_out():
+    """A stretch is replaced by a short silence; the page's version keeps the time axis."""
+    x = 0.2 * song(12.0) + 0.002 * np.random.default_rng(5).standard_normal(12 * SR)
+    R = cleanup.analyze(x, SR, overrides=dict(cut_s=[[4, 9]], cut_gap_s=1.5))
+    R["trim"] = [1.0, 11.0]
+    y, Rc = cleanup.clean(x, SR, R)
+    assert abs(len(y) / SR - 6.5) < 0.01 and np.abs(y[int(3.05 * SR):int(4.45 * SR)]).max() == 0
+    assert np.abs(y[int(1 * SR):int(2.5 * SR)]).max() > 0.1 and "cut out" in Rc["processing_note"]
+    assert len(cleanup.clean(x, SR, R, join=False)[0]) == 10 * SR
+    R["trim"] = [5.0, 11.0]                                  # the cut reaches past the trim
+    assert abs(len(cleanup.clean(x, SR, R)[0]) / SR - 3.5) < 0.01
+
+
+def test_review_one_by_one():
+    """Each recording goes on its own: one is accepted and leaves, one comes back changed, one waits."""
+    import urllib.error
     import urllib.request
     with tempfile.TemporaryDirectory() as d:
-        src, out = os.path.join(d, "2026-03-01 0710 wren.wav"), os.path.join(d, "review")
-        sf.write(src, 0.2 * song(12.0) + 0.002 * np.random.default_rng(2).standard_normal(12 * SR), SR, subtype="FLOAT")
-        review = [sys.executable, os.path.join(SCRIPTS, "review.py")]
-        subprocess.run([*review, "build", out, src, "--jobs", "1"], check=True, capture_output=True)
-        assert abs(sf.info(os.path.join(out, "audio", "01_proc.wav")).duration - 12) < 0.01    # untrimmed preview
-        p = subprocess.Popen([*review, "serve", out, "--port", "8890"], stdout=subprocess.PIPE, text=True)
-        url = p.stdout.readline().split()[1].replace("index.html", "feedback")
-        rec = dict(file=os.path.basename(src), species="Eurasian Wren", checklist="S1",
-                   note="", trim=[3.0, 7.5], decision="accept", media_note="", sounds=["Song", "Call"], rating=4,
-                   recorder="Phone")
-        body = json.dumps(dict(recs=[rec, {**rec, "file": "other.wav", "decision": "skip"}]))
-        urllib.request.urlopen(urllib.request.Request(url, body.encode()))
-        p.wait(10)
-        p.stdout.close()
-        subprocess.run([*review, "finish", out], check=True, capture_output=True)
-        assert os.listdir(os.path.join(out, "accepted")) == [rec["file"]]
-        assert abs(sf.info(os.path.join(out, "accepted", rec["file"])).duration - 4.5) < 0.01
+        src, out = [os.path.join(d, f"2026-03-01 071{i} wren.wav") for i in range(3)], os.path.join(d, "review")
+        for i, f in enumerate(src):
+            sf.write(f, 0.2 * song(12.0) + 0.002 * np.random.default_rng(i).standard_normal(12 * SR), SR, subtype="FLOAT")
+
+        def review(*a):
+            return subprocess.run([sys.executable, os.path.join(SCRIPTS, "review.py"), *a], check=True,
+                                  capture_output=True, text=True).stdout
+        assert "2 added, 2 open" in review("add", out, *src, "--open", "2", "--jobs", "2")
+        assert abs(sf.info(os.path.join(out, "audio", "001_proc.wav")).duration - 12) < 0.01    # untrimmed preview
+        p = subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "review.py"), "serve", out, "--port", "8890"],
+                             stdout=subprocess.PIPE, text=True)
+        try:
+            url = p.stdout.readline().split()[1].replace("index.html", "")
+
+            def state():
+                return json.load(urllib.request.urlopen(url + "state"))
+
+            def decide(rid, decision, iteration=1, **kw):
+                rec = dict(id=rid, iteration=iteration, species="Eurasian Wren", checklist="S1", note="", tags=[],
+                           trim=[3.0, 7.5], decision=decision, media_note="", sounds=["Song", "Call"], rating=4,
+                           recorder="Phone")
+                try:
+                    return urllib.request.urlopen(url + "decide", json.dumps({**rec, **kw}).encode()).status
+                except urllib.error.HTTPError as e:
+                    return e.code
+            decide("002", "skip")
+            assert decide("002", "") == 200 and not state()["decisions"]            # undone
+            decide("001", "accept")
+            decide("002", "change", note="more low-cut")
+            taken = [json.loads(s) for s in review("wait", out, "--quiet", "0").splitlines()]
+            assert [(t["id"], t["decision"]) for t in taken] == [("001", "accept"), ("002", "change")]
+            assert decide("001", "") == 409                                          # too late to undo
+            review("finish", out, "001")
+            with open(os.path.join(out, "overrides.json"), "w") as fh:
+                json.dump({"0711": {"hp": 900}}, fh)
+            review("redo", out, "002")
+            s = state()
+            r, = s["recs"]
+            assert s["done"] == 1 and not s["decisions"]
+            assert (r["id"], r["iteration"], r["asked"], r["proc"]["hp"]["hz"]) == ("002", 2, "more low-cut", 900)
+            assert r["proc"]["trim"] == [3.0, 7.5]                                   # the user's trim is kept
+            assert decide("002", "accept") == 409                                    # page shows an old iteration
+            assert "1 added, 2 open" in review("add", out, *src, "--open", "2")
+        finally:
+            p.terminate()
+            p.wait()
+            p.stdout.close()
+        assert os.listdir(os.path.join(out, "accepted")) == [os.path.basename(src[0])]
+        assert abs(sf.info(os.path.join(out, "accepted", os.path.basename(src[0]))).duration - 4.5) < 0.01
         row, = __import__("csv").DictReader(open(os.path.join(out, "accepted.csv")))
         assert row["checklist"] == "S1" and row["start_s"] == "3.0" and row["end_s"] == "7.5"
         assert row["media_note"].startswith("Processing: ") and "trimmed" not in row["media_note"]

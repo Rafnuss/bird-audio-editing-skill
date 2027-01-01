@@ -59,6 +59,8 @@ SETTINGS = dict(
     note_db=9.0, note_min_hz=800.0, noisy_db=8.0, trim_join_s=5.0, trim_pad_s=1.5,
     fade_s=0.03,
     quiet_s=(),              # manual [[start, end], ...] in seconds: noises lowered to the background
+    cut_s=[],                # [[start, end], ...] in s: taken out, replaced by cut_gap_s of silence
+    cut_gap_s=1.5,
     # noise profile for noise reduction: the quietest stretches of this length
     profile_s=1.0, profile_n=3,
     max_gain_db=40.0,
@@ -703,7 +705,7 @@ def soft_limit(y, knee=0.8, ceil=0.98):
     return y
 
 
-def clean(x, sr, R):
+def clean(x, sr, R, join=True):
     """Apply the decisions in report R (from analyze) to x (samples x channels or 1-D)."""
     import noisereduce as nr
 
@@ -832,6 +834,15 @@ def clean(x, sr, R):
         notbird[max(0, i0):max(0, min(n, i1))] = True
     for a0, b0 in R["_"]["clicks"]:
         notbird[max(0, a0 - s0 - 220):max(0, min(n, b0 - s0 + 220))] = True
+    cuts = [(max(0, int(a0 * sr) - s0), min(n, int(b0 * sr) - s0)) for a0, b0 in sorted(p["cut_s"])]
+    cuts = [(a0, b0) for a0, b0 in cuts if b0 - a0 > p["cut_gap_s"] * sr]
+    for a0, b0 in cuts:                                # silent here, closed up after the level step
+        k = min(int(0.2 * sr), a0, n - b0)
+        Y[a0 - k:a0] *= np.linspace(1, 0, k)[:, None]
+        Y[b0:b0 + k] *= np.linspace(0, 1, k)[:, None]
+        Y[a0:b0] = 0
+        notbird[a0:b0] = True
+    a = np.abs(Y).max(1)
     if notbird.all() or (~notbird).sum() < sr * 0.2:
         notbird[:] = False
     ab = a[~notbird]
@@ -839,7 +850,8 @@ def clean(x, sr, R):
     target = p["target_db"]
     gain = 10 ** (target / 20) / max(ref, 1e-12)
     # loud background: do not push it above bg_max_db (lower the target by at most bg_max_cut_db)
-    bgf = [fr for fr in R["_"]["bg"] if 0 <= tt[fr] - nfft / 2 and tt[fr] + nfft / 2 <= n] if R["_"]["bg"] is not None else []
+    bgf = [fr for fr in R["_"]["bg"] if 0 <= tt[fr] - nfft / 2 and tt[fr] + nfft / 2 <= n
+           and not any(a0 - nfft < tt[fr] < b0 + nfft for a0, b0 in cuts)] if R["_"]["bg"] is not None else []
     R["background_dbfs"] = None
     bg_raw = None
     if bgf:
@@ -881,6 +893,10 @@ def clean(x, sr, R):
     if tamed:
         done.append(f"{tamed} handling thump(s)/click(s) lowered by up to {R['tamed_max_db']:.0f} dB "
                     f"to stay below {p['level_ceil_db']:.0f} dBFS")
+    for a0, b0 in reversed(cuts):
+        done.insert(0, f"{(b0 - a0) / sr:.0f} s cut out, replaced by {p['cut_gap_s']:g} s of silence")
+        if join:
+            Y = np.delete(Y, slice(a0 + int(p["cut_gap_s"] * sr), b0), axis=0)
     R["done"] = done
     R["processing_note"] = processing_note(R)
     return (Y[:, 0] if one else Y), R

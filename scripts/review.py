@@ -1,47 +1,52 @@
 #!/usr/bin/env python3
 """Process recordings and build a local A/B review page.
 
-Usage:
-  uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib \
-      python review.py build OUTDIR FILE [FILE ...] [--overrides overrides.json] [--iteration N]
-                                                    [--title TEXT] [--jobs 6] [--checklists DIR]
-                                                    [--recorder "MAKE MODEL"]
-      # DIR: checklists.csv and observations.csv from ebird_checklists.py; the page then suggests
-      # a species and checklist for each recording. --recorder fills the equipment field
+Every recording goes through the review on its own: the page shows the open ones, each click is
+saved at once, and the page follows what the commands below do (no reload).
+
+Usage (PY = uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib python):
+  PY review.py add OUTDIR FILE [FILE ...] [--open N] [--jobs 4] [--title TEXT] [--checklists DIR]
+                                          [--recorder "MAKE MODEL"]
+      # processes the files OUTDIR does not hold yet and puts them on the page; with --open, only as
+      # many as needed to have N open. DIR: checklists.csv and observations.csv from
+      # ebird_checklists.py, to suggest species and checklist. The options are kept for the next add
   python3 review.py serve OUTDIR [--port 8791]
-      # serves OUTDIR on 127.0.0.1 (next free port if busy; the URL is printed), waits for
-      # "Send feedback", writes OUTDIR/feedback.json
-      # (+ feedback-<timestamp>.json) and exits 0. Standard library only.
-  uv run --with ... python review.py finish OUTDIR
-      # after the feedback: writes the accepted recordings, cut where the user set the trim, to
-      # OUTDIR/accepted/ and lists them in accepted.csv with the species, checklist,
-      # media note and the other eBird fields
+      # serves the page on 127.0.0.1 (next free port if busy; the URL is printed) until stopped
+  python3 review.py wait OUTDIR [--quiet 20]
+      # waits for decisions, until the last one is QUIET seconds old (time to undo a click), then
+      # prints the new ones, one JSON line each, and exits
+  PY review.py redo OUTDIR ID [ID ...]
+      # processes again with the overrides and the trim the user set; back on the page as a new iteration
+  PY review.py finish OUTDIR ID [ID ...]
+      # accepted: writes the recording, cut at the user's trim, to OUTDIR/accepted/ and lists it in
+      # accepted.csv with species, checklist, media note and the other eBird fields. Not used: only
+      # closed. Both leave the page
 
 OUTDIR gets (the input files are only read):
-  index.html                    the review page (open through `serve`: playback needs http)
+  index.html, page.json         the page (open through `serve`) and its options
+  recs/<id>.json                one recording: source, iteration, report, open or done
+  decisions/<id>.json           the user's last decision on it, until `redo`
   processed/<name>.wav          processed, with the suggested trim (same sample format as the original)
   reports/<id>.json             detection results and every setting used
   audacity/<id>.md              the same processing as Audacity steps (see audacity.py)
-  notes.csv                     file, processing note to paste into media notes / Remarks
   audio/, img/                  16-bit previews (untrimmed) and spectrograms for the page
-  build.json                    source files and overrides, read by `finish`
 
-overrides.json (optional), applied in order; "*" matches every file, other keys match a
+OUTDIR/overrides.json (optional), applied in order; "*" matches every file, other keys match a
 substring of the file name:
   {"*": {"nr_db": 5},
-   "great horned": {"species": "great horned owl", "hp": 80, "skip": false,
+   "great horned": {"species": "great horned owl", "hp": 80,
                     "source": "external mic"}}      # source: a label shown on the card
 """
+import argparse
 import csv
+import glob
 import json
 import os
 import re
 import shutil
 import sys
-import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
-from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -60,7 +65,7 @@ def species_of(base):
 
 
 def overrides_for(name, ov):
-    out = {"set": {}, "species": None, "focal": "", "skip": False, "source": None}
+    out = {"set": {}, "species": None, "focal": "", "source": None}
     for pat, d in (ov or {}).items():
         if pat != "*" and pat.lower() not in name.lower():
             continue
@@ -69,8 +74,6 @@ def overrides_for(name, ov):
                 out["species"] = v
             elif k == "focal":           # species suggested on the page, instead of the file name's
                 out["focal"] = v
-            elif k == "skip":
-                out["skip"] = bool(v)
             elif k == "source":          # free label shown on the card, e.g. "phone" or "mic"
                 out["source"] = v
             else:
@@ -109,6 +112,8 @@ def nice_fmax(R, sr):
     fm = max(4000, 1.4 * hi)
     if R.get("band_edge"):
         fm = max(fm, 1.15 * R["band_edge"])
+    if R["lp"]["hz"] and 2 * R["lp"]["hz"] < hi:      # a high-cut chosen for a low voice
+        fm = 2 * R["lp"]["hz"]
     for step in (4000, 6000, 8000, 10000, 12000, 16000, 20000):
         if fm <= step:
             fm = step
@@ -130,7 +135,7 @@ def level_match(ref, target, sr, t0):
 
 
 def work(args):
-    i, path, ov, out = args
+    rid, path, ov, out, trim = args
     import numpy as np
     import soundfile as sf
     sys.path.insert(0, HERE)
@@ -139,7 +144,6 @@ def work(args):
 
     t_start = time.time()
     base = os.path.splitext(os.path.basename(path))[0]
-    rid = f"{i:02d}"
     o = overrides_for(base, ov)
     species = o["species"] or species_of(base)
     x, sr = sf.read(path, dtype="float64", always_2d=False)
@@ -147,9 +151,9 @@ def work(args):
     mono_raw = (x.mean(1) if x.ndim > 1 else x)
     mono_raw = mono_raw - mono_raw.mean()
     R = analyze(x, sr, species=species, overrides=o["set"])
-    whole = clean(x, sr, dict(R, trim=[0.0, R["dur"]]))[0]         # the page needs both sides of the trim
+    whole = clean(x, sr, dict(R, trim=[0.0, R["dur"]]), join=False)[0]    # the page needs both sides of the trim
     whole = whole.mean(1) if whole.ndim > 1 else whole
-    R["trim"] = suggest_trim(R)
+    R["trim"] = trim or suggest_trim(R)
     R["file"] = os.path.basename(path)
     y, R = clean(x, sr, R)
     sf.write(os.path.join(out, "processed", base + ".wav"), y.astype(np.float32), sr, subtype=subtype)
@@ -173,51 +177,85 @@ def work(args):
     info = dict(id=rid, file=os.path.basename(path), species=species, fmax=fmax, sr=sr, source=o["source"],
                 when=f"{m.group(1)} {m.group(2)}:{m.group(3)}" if m else "",
                 where=(loc.group(1).strip(" ,(") if loc else ""), dur=dur,
-                proc=rep, secs=round(time.time() - t_start, 1))
+                cuts=o["set"].get("cut_s", []), proc=rep, secs=round(time.time() - t_start, 1))
     print(f"{rid} done in {info['secs']:5.1f}s  {species}", flush=True)
     return info
 
 
-def build(out, files, ov=None, iteration=1, title=None, jobs=6, checklists=None, recorder=""):
+def read(path, default=None):
+    if not os.path.exists(path):
+        return default
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def write(path, data):
+    """In one step: the server and the commands read each other's files."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1, ensure_ascii=False, default=float)
+    os.replace(path + ".tmp", path)
+
+
+def records(out):
+    return [read(f) for f in sorted(glob.glob(os.path.join(out, "recs", "*.json")))]
+
+
+def decision(out, rid):
+    return read(os.path.join(out, "decisions", f"{rid}.json"))
+
+
+def process(out, todo, jobs):
+    """todo: (id, path, iteration, last decision or None). Each card appears when it is ready."""
     for d in ("audio", "img", "reports", "audacity", "processed"):
         os.makedirs(os.path.join(out, d), exist_ok=True)
-    todo = []
-    for i, p in enumerate(files, 1):
-        base = os.path.splitext(os.path.basename(p))[0]
-        if overrides_for(base, ov)["skip"]:
-            continue
-        todo.append((i, p, ov, out))
-    with ProcessPoolExecutor(max_workers=max(1, jobs)) as ex:
-        recs = list(ex.map(work, todo))
-    names = []
-    if checklists:
+    ov = read(os.path.join(out, "overrides.json"), {})
+    page = read(os.path.join(out, "page.json"))
+    lists = None
+    if page["checklists"]:
         sys.path.insert(0, HERE)
         import ebird_checklists as eb
-        lists = eb.load(checklists)
-        names = sorted({s for c in lists for s in c["species"]})
-        for r in recs:
-            r["ebird"] = eb.suggest(r["file"], r["species"], lists)
-            r["ebird"]["species"] = overrides_for(r["file"], ov)["focal"] or r["ebird"]["species"]
-    with open(os.path.join(out, "notes.csv"), "w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(["file", "processing_note"])
-        for r in recs:
-            w.writerow([r["file"], r["proc"]["processing_note"]])
-    data = dict(iteration=iteration, title=title or "Recording cleanup review", recs=recs,
-                species=names, recorder=recorder,
-                built=time.strftime("%Y-%m-%d %H:%M"), overrides=ov or {})
-    tpl = open(os.path.join(HERE, "review_template.html"), encoding="utf-8").read()
-    html = tpl.replace("/*__DATA__*/null", json.dumps(data, ensure_ascii=False, default=float))
-    with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as fh:
-        fh.write(html)
-    with open(os.path.join(out, "build.json"), "w") as fh:
-        json.dump(dict(files={os.path.basename(p): os.path.abspath(p) for p in files}, overrides=ov or {}), fh,
-                  indent=1, ensure_ascii=False)
-    print("wrote", os.path.join(out, "index.html"))
+        lists = eb.load(page["checklists"])
+    with ProcessPoolExecutor(max_workers=jobs) as ex:
+        runs = [(t, ex.submit(work, (t[0], t[1], ov, out, t[3] and t[3]["trim"]))) for t in todo]
+        for (rid, path, iteration, last), run in runs:
+            r = dict(run.result(), path=os.path.abspath(path), iteration=iteration, state="open")
+            if lists is not None:
+                r["ebird"] = eb.suggest(r["file"], r["species"], lists)
+                r["ebird"]["species"] = overrides_for(r["file"], ov)["focal"] or r["ebird"]["species"]
+            if last:
+                r["asked"] = ", ".join([*last["tags"], *([last["note"]] if last["note"] else [])])
+                os.remove(os.path.join(out, "decisions", f"{rid}.json"))
+            write(os.path.join(out, "recs", f"{rid}.json"), r)
+
+
+def add(out, files, n_open=None, jobs=4, **options):
+    page = read(os.path.join(out, "page.json"), dict(title="Recordings to review", checklists="", recorder=""))
+    page.update({k: v for k, v in options.items() if v is not None})
+    if page["checklists"]:
+        page["checklists"] = os.path.abspath(os.path.expanduser(page["checklists"]))
+        sys.path.insert(0, HERE)
+        import ebird_checklists as eb
+        page["species"] = sorted({s for c in eb.load(page["checklists"]) for s in c["species"]})
+    write(os.path.join(out, "page.json"), page)
+    shutil.copy(os.path.join(HERE, "review_template.html"), os.path.join(out, "index.html"))
+    recs = records(out)
+    known = {r["path"] for r in recs}
+    new = [f for f in files if os.path.abspath(f) not in known]
+    if n_open is not None:
+        new = new[:max(0, n_open - sum(r["state"] == "open" for r in recs))]
+    first = max((int(r["id"]) for r in recs), default=0) + 1
+    process(out, [(f"{i:03d}", f, 1, None) for i, f in enumerate(new, first)], jobs)
+    print(f"{len(new)} added, {sum(r['state'] == 'open' for r in records(out))} open")
+
+
+def redo(out, ids, jobs=4):
+    recs = {r["id"]: r for r in records(out)}
+    process(out, [(i, recs[i]["path"], recs[i]["iteration"] + 1, decision(out, i)) for i in ids], jobs)
 
 
 def finish_one(args):
-    path, rec, ov, out = args
+    rec, d, ov, out = args
     import numpy as np
     import soundfile as sf
     sys.path.insert(0, HERE)
@@ -225,30 +263,47 @@ def finish_one(args):
 
     base = os.path.splitext(rec["file"])[0]
     o = overrides_for(base, ov)
-    x, sr = sf.read(path, dtype="float64", always_2d=False)
+    x, sr = sf.read(rec["path"], dtype="float64", always_2d=False)
     R = analyze(x, sr, species=o["species"] or species_of(base), overrides=o["set"])
-    R["trim"] = rec["trim"]
+    R["trim"] = d["trim"]
     y, R = clean(x, sr, R)
-    sf.write(os.path.join(out, "accepted", rec["file"]), y.astype(np.float32), sr, subtype=sf.info(path).subtype)
+    sf.write(os.path.join(out, "accepted", rec["file"]), y.astype(np.float32), sr, subtype=sf.info(rec["path"]).subtype)
     return R["processing_note"]
 
 
-def finish(out, jobs=4):
-    with open(os.path.join(out, "feedback.json")) as fh:
-        recs = [r for r in json.load(fh)["recs"] if r["decision"] == "accept"]
-    with open(os.path.join(out, "build.json")) as fh:
-        b = json.load(fh)
-    shutil.rmtree(os.path.join(out, "accepted"), ignore_errors=True)
-    os.makedirs(os.path.join(out, "accepted"))
+def finish(out, ids, jobs=4):
+    os.makedirs(os.path.join(out, "accepted"), exist_ok=True)
+    ov = read(os.path.join(out, "overrides.json"), {})
+    todo = [(r, decision(out, r["id"])) for r in records(out) if r["id"] in ids]
+    yes = [(r, d, ov, out) for r, d in todo if d["decision"] == "accept"]
     with ProcessPoolExecutor(max_workers=jobs) as ex:
-        notes = list(ex.map(finish_one, [(b["files"][r["file"]], r, b["overrides"], out) for r in recs]))
+        notes = {a[0]["id"]: n for a, n in zip(yes, ex.map(finish_one, yes))}
+    for r, d in todo:
+        # an unedited note follows the final trim
+        final = dict(d, media_note=d.get("media_note") or notes.get(r["id"], ""))
+        write(os.path.join(out, "recs", f"{r['id']}.json"), dict(r, state="done", final=final))
     with open(os.path.join(out, "accepted.csv"), "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
-        w.writerow(["file", "species", "checklist", "start_s", "end_s", "media_note", *EBIRD, "comment"])
-        w.writerows([r["file"], r["species"], r["checklist"], *r["trim"], r.get("media_note") or n,
-                     *("; ".join(v) if isinstance(v, list) else v for v in (r.get(k, "") for k in EBIRD)), r["note"]]
-                    for r, n in zip(recs, notes))      # an unedited note follows the final trim
-    print(f"{len(recs)} accepted recordings -> {os.path.join(out, 'accepted')}")
+        w.writerow(["id", "file", "species", "checklist", "start_s", "end_s", "media_note", *EBIRD, "comment"])
+        for r in records(out):
+            f = r.get("final")
+            if f and f["decision"] == "accept":
+                w.writerow([r["id"], r["file"], f["species"], f["checklist"], *f["trim"], f["media_note"],
+                            *("; ".join(v) if isinstance(v, list) else v for v in (f.get(k, "") for k in EBIRD)),
+                            f["note"]])
+    print(f"{len(yes)} accepted -> {os.path.join(out, 'accepted')}, {len(todo) - len(yes)} not used")
+
+
+def wait(out, quiet=20):
+    while True:
+        new = [f for f in sorted(glob.glob(os.path.join(out, "decisions", "*.json"))) if not read(f).get("taken")]
+        if new and time.time() - max(map(os.path.getmtime, new)) >= quiet:
+            break
+        time.sleep(1)
+    for f in new:
+        d = read(f)
+        write(f, dict(d, taken=True))
+        print(json.dumps(d, ensure_ascii=False), flush=True)
 
 
 def serve(out, port):
@@ -259,23 +314,38 @@ def serve(out, port):
         def log_message(self, *a):
             pass
 
-        def do_POST(self):
-            if self.path.rstrip("/") != "/feedback":
-                self.send_error(404)
-                return
-            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            fb = json.loads(body)
-            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            for name in ("feedback.json", f"feedback-{stamp}.json"):
-                with open(os.path.join(out, name), "w") as fh:
-                    json.dump(fb, fh, indent=1, ensure_ascii=False)
-            self.send_response(200)
+        def reply(self, data, code=200):
+            body = json.dumps(data, ensure_ascii=False).encode()
+            self.send_response(code)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(b'{"ok":true}')
-            n = sum(1 for r in fb.get("recs", []) if r.get("note") or r.get("tags") or r.get("decision"))
-            print(f"FEEDBACK {n} recording(s) -> {os.path.join(out, 'feedback.json')}", flush=True)
-            threading.Thread(target=httpd.shutdown, daemon=True).start()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path != "/state":
+                return super().do_GET()
+            recs = records(out)
+            left = [r for r in recs if r["state"] == "open"]
+            dec = {r["id"]: decision(out, r["id"]) for r in left}
+            self.reply(dict(read(os.path.join(out, "page.json")), recs=left, done=len(recs) - len(left),
+                            decisions={k: v for k, v in dec.items() if v}))
+
+        def do_POST(self):
+            if self.path != "/decide":
+                return self.send_error(404)
+            d = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            rec = next((r for r in records(out) if r["id"] == d["id"]), None)
+            if not rec or rec["state"] != "open" or rec["iteration"] != d["iteration"] or \
+                    (decision(out, d["id"]) or {}).get("taken"):
+                return self.reply(dict(error="already being processed"), 409)
+            f = os.path.join(out, "decisions", f"{rec['id']}.json")
+            if d["decision"]:
+                write(f, d)
+            elif os.path.exists(f):
+                os.remove(f)
+            self.reply(dict(ok=True))
 
     for p in range(port, port + 20):          # the requested port may belong to another app
         try:
@@ -285,45 +355,38 @@ def serve(out, port):
             continue
     else:
         raise SystemExit(f"no free port in {port}-{port + 19}")
-    print(f"serving http://127.0.0.1:{p}/index.html  (waiting for feedback)", flush=True)
+    print(f"serving http://127.0.0.1:{p}/index.html", flush=True)
     httpd.serve_forever()
 
 
 def main(argv):
-    if len(argv) < 2 or argv[0] not in ("build", "serve", "finish"):
-        print(__doc__)
-        return 2
-    out = os.path.abspath(os.path.expanduser(argv[1]))
-
-    def opt(name, default=None):
-        return argv[argv.index(name) + 1] if name in argv else default
-    if argv[0] == "serve":
-        serve(out, int(opt("--port", 8791)))
-        return 0
-    if argv[0] == "finish":
-        finish(out)
-        return 0
-    flags = {"--overrides", "--iteration", "--title", "--jobs", "--checklists", "--recorder"}
-    files, skip = [], False
-    for a in argv[2:]:
-        if skip:
-            skip = False
-            continue
-        if a in flags:
-            skip = True
-            continue
-        files.append(a)
-    for f in files:
-        if os.path.abspath(f).startswith(out + os.sep):
-            raise SystemExit(f"input inside the output folder: {f}")
-    ov = None
-    if opt("--overrides"):
-        with open(opt("--overrides")) as fh:
-            ov = json.load(fh)
-    build(out, files, ov, int(opt("--iteration", 1)), opt("--title"), int(opt("--jobs", 6)),
-          opt("--checklists"), opt("--recorder", ""))
-    return 0
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("command", choices=["add", "serve", "wait", "redo", "finish"])
+    ap.add_argument("out")
+    ap.add_argument("items", nargs="*", help="files (add) or ids (redo, finish)")
+    ap.add_argument("--open", type=int)
+    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--title")
+    ap.add_argument("--checklists")
+    ap.add_argument("--recorder")
+    ap.add_argument("--port", type=int, default=8791)
+    ap.add_argument("--quiet", type=float, default=20)
+    a = ap.parse_args(argv)
+    out = os.path.abspath(os.path.expanduser(a.out))
+    if a.command == "add":
+        for f in a.items:
+            if os.path.abspath(f).startswith(out + os.sep):
+                raise SystemExit(f"input inside the output folder: {f}")
+        add(out, a.items, a.open, a.jobs, title=a.title, checklists=a.checklists, recorder=a.recorder)
+    elif a.command == "serve":
+        serve(out, a.port)
+    elif a.command == "wait":
+        wait(out, a.quiet)
+    elif a.command == "redo":
+        redo(out, a.items, a.jobs)
+    else:
+        finish(out, a.items, a.jobs)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    main(sys.argv[1:])
