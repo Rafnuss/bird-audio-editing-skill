@@ -32,7 +32,7 @@ OUTDIR gets (the input files are only read):
   audio/, img/                  16-bit previews (untrimmed) and spectrograms for the page
 
 OUTDIR/overrides.json (optional), applied in order; "*" matches every file, other keys match a
-substring of the file name:
+substring of the file name without its extension:
   {"*": {"nr_db": 5},
    "great horned": {"species": "great horned owl", "hp": 80,
                     "source": "external mic"}}      # source: a label shown on the card
