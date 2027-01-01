@@ -41,7 +41,7 @@ leave it out. Each recording goes on its own: Claude applies its comment first, 
 ## Audacity
 
 Every build also writes the same processing as Audacity 3.7 steps with the exact values (a
-recipe per file), and `scripts/audacity.py` can write a macro or drive a running Audacity
+recipe per file, without stretches marked by hand), and `scripts/audacity.py` can write a macro or drive a running Audacity
 through mod-script-pipe (enable it once in Settings > Modules, then restart Audacity). Noise
 Reduction and spectral edits stay manual there. See [references/audacity.md](references/audacity.md).
 
@@ -56,7 +56,8 @@ or clone anywhere and symlink the folder to `~/.claude/skills/bird-audio-editing
 Requirements: Python 3.10+ and [uv](https://docs.astral.sh/uv/). The scripts run with
 `uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib python …`,
 so there is nothing to install by hand. `review.py serve` and `audacity.py` need only the
-standard library. `import_phone.py` also needs `adb`. Audacity 3.7 is optional.
+standard library. The *Check with BirdNET* button runs BirdNET through uv (Python 3.12, a 350 MB model
+downloaded at the first use). `import_phone.py` also needs `adb`. Audacity 3.7 is optional.
 
 ## Using the scripts directly
 
@@ -74,7 +75,7 @@ $PY scripts/review.py redo review-1 002                     # again with overrid
 $PY scripts/review.py finish review-1 001                   # an accepted recording, cut at the chosen trim
 python3 scripts/audacity.py recipe review-1/reports/001.json
 $PY scripts/recover_crops.py crops/ originals/ recovered/   # 16-bit crops -> float, peaks restored
-python3 scripts/by_checklist.py checklists.csv review-1/processed by-checklist/
+python3 scripts/by_checklist.py checklists.csv review-1/accepted by-checklist/
 ```
 
 ## Layout
@@ -86,9 +87,10 @@ scripts/cleanup.py            detection and repair
 scripts/review.py             processing + the A/B review page, one recording at a time
 scripts/review_template.html  the review page
 scripts/ebird_checklists.py   fetch your eBird checklists and suggest checklist and species
+scripts/birdnet_check.py      what BirdNET hears in a recording, on this computer
 scripts/audacity.py           Audacity recipe, macro and mod-script-pipe control (standard library only)
 scripts/recover_crops.py      recover crops exported at 16-bit from 32-bit float originals
-scripts/by_checklist.py       sort processed files into one folder per eBird checklist
+scripts/by_checklist.py       sort recordings into one folder per eBird checklist
 references/archive-rules.md   Macaulay Library / eBird and xeno-canto rules, with sources
 references/practice.md        recordist and restoration practice, with sources
 references/audacity.md        Audacity 3.7 effects, macros and scripting

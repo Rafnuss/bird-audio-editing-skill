@@ -51,17 +51,22 @@ low-pass**: removes everything above (hiss, insects above the bird). **band-cut 
 band-stop**: one narrow band (a steady cricket or engine tone). Write "low-cut (high-pass)" and
 "high-cut (low-pass)" so nobody has to guess.
 
+`S` = this skill's folder (`~/.claude/skills/bird-audio-editing`) in the commands below.
+
 ## Import from the phone
 Merlin on Android saves its recordings in `Music/Merlin`. Name them with the species in Merlin
 first: the species is read from the file name.
 
 1. `python3 $S/scripts/import_phone.py copy DEST` copies the recordings DEST does not hold yet and
-   checks each copy against the phone (SHA-256).
+   checks each copy against the phone (SHA-256). "NOT COPIED, name used by a different recording":
+   rename it in Merlin and copy again, or use one DEST per phone.
 2. `python3 $S/scripts/import_phone.py delete DEST` lists the recordings with an identical copy in
    DEST, and their size. **Show the user the number, size and list, say that deleting is permanent
    and that the copy in DEST will be the only one, and ask.** Ask at every import: an earlier yes
    does not count.
 3. Only after a yes: the same command with `--yes`.
+
+To delete only some of them (those already on eBird), give as DEST a folder with just those files.
 
 It needs `adb` (`brew install --cask android-platform-tools`) and USB debugging: on the phone,
 Settings > About phone > tap *Build number* seven times, then System > Developer options > *USB
@@ -69,7 +74,7 @@ debugging*, and accept the computer when the phone asks. DEST is the source fold
 below: never process into it.
 
 ## Workflow
-`S` = this skill's folder (`~/.claude/skills/bird-audio-editing`). Python runs through uv:
+Python runs through uv:
 `PY="uv run --with numpy --with scipy --with soundfile --with noisereduce --with matplotlib python"`.
 
 1. **Inputs and output folder.** List the files (WAV/FLAC; mono or stereo; any rate or bit
@@ -82,30 +87,30 @@ below: never process into it.
    handling bursts, clicks, steady tones, proposed low-cut and high-cut.
    For recordings that go to eBird, fetch the user's public checklists of those days first:
    `python3 $S/scripts/ebird_checklists.py "NAME ON EBIRD" REGION OUT/ebird FILE...` (region code
-   such as KE or CH-BE; key in `EBIRD_API_KEY`).
+   such as KE, or several: CH-BE,FR-GES; key in `EBIRD_API_KEY`).
 3. **Put recordings on the page**: `$PY $S/scripts/review.py add OUT FILE... --open 10 [--title "…"] [--checklists OUT/ebird] [--recorder "Google Pixel 9a"]` (5–20 s per file, 4 at a time). Files already in OUT are skipped, so the same command with the whole folder tops the page up. Layout of OUT: the script's docstring.
 4. **Serve it** in the background: `python3 $S/scripts/review.py serve OUT --port 8791`, and give the URL. It runs until stopped and the page updates itself. In the Claude desktop app, a `.claude/launch.json` entry that runs this command can be opened with `preview_start`. The page plays original / processed at the same loudness (keys 1/2 switch at the same moment, X toggles), with overlays for trim, clipping (red), clicks (white), handling (yellow), noise profile (green), bird band and filter lines. Each card suggests a species (from the file name), the checklist running at that time and a trim around the best passage of the most prominent bird; the user corrects them and fills in what they know of eBird's media fields (media note, additional species, sounds, playback, behaviors, rating, equipment). Never guess a field the user left empty. *Check with BirdNET* on a card lists what BirdNET hears in the original inside the trim, among the species expected at the chosen checklist's place and date, in about 5 s (`scripts/birdnet_check.py`; on this computer, nothing is sent; the first use downloads the 350 MB model). It runs only on the user's click and is only a hint: the user chooses the species.
-5. **Wait for decisions**: run `python3 $S/scripts/review.py wait OUT` in the background. It ends when the user has decided on something and prints one JSON line per recording: `id`, `file`, `decision`, `species`, `checklist`, `trim`, `tags` (chips), `note` and the eBird fields. Handle each recording on its own, then wait again; nobody waits for the rest of a batch.
+5. **Wait for decisions**: run `python3 $S/scripts/review.py wait OUT` in the background. It ends when the user has decided on something and prints one JSON line per recording: `id`, `file`, `decision`, `species`, `checklist`, `trim`, `tags` (chips), `note` and the eBird fields. Handle each recording on its own, then wait again; nobody waits for the rest of a batch. After an interrupted session, `wait OUT --again` also prints the decisions that were not handled.
 6. **Handle each one**, its comment and chips first, whatever the decision. Put them in `OUT/overrides.json` (table below; the record of the manual decisions) and look at the result on a spectrogram. Comments about the species, or about the page, are not processing.
    - **change**: `$PY $S/scripts/review.py redo OUT ID...`. The card comes back as the next iteration, with the trim the user set.
    - **accept**: `$PY $S/scripts/review.py finish OUT ID...`, which applies `overrides.json`, writes `OUT/accepted/<file>` cut at the user's trim and adds it to `OUT/accepted.csv`, with a media note for the final processing unless the user wrote one. Then upload it (7). If the comment cannot be applied as asked, `redo` instead and say why.
    - **skip**: `finish` too; it only leaves the page.
    Afterwards top the page up with `add … --open 10`, and say in a line or two what was done.
-7. **Upload to eBird** (it publishes the recording; only when the user said that accepted recordings are to be uploaded): in the user's Chrome, `https://ebird.org/checklist/<S…>/media`. Check first that the species has no recording of the same moment; if it has, ask. If the species is not on the checklist, ask. Give the file to the species' own `input[type=file]` (do not click *Add Media*; at most 10 MB per call), select the new recording, and fill each field that `accepted.csv` has. The rating takes a click on the star itself, not on its radio button. Reload the page and check that the recording, note and fields were saved.
+7. **Upload to eBird** (it publishes the recording; only when the user said that accepted recordings are to be uploaded): in the user's Chrome, `https://ebird.org/checklist/<S…>/media`. Check first that the species has no recording of the same moment; if it has, ask. If the species is not on the checklist, ask. Give the file to the species' own `input[type=file]` (do not click *Add Media*; at most 10 MB per call), select the new recording, and fill each field that `accepted.csv` has. Before typing, click the field and check that it has the focus: otherwise the keys are shortcuts, and a digit sets a star rating that cannot be cleared. A field is saved when you leave it (Tab). The rating takes a click on the star itself, not on its radio button. Reload the page and check that the recording, note and fields were saved. Deleting a recording on eBird is permanent and needs its own yes; upload the replacement first.
 
 ### Feedback → overrides
-`overrides.json` keys match a substring of the file name without its extension (`"*"` = all files).
+`overrides.json` keys match a substring of the file name (`"*"` = all files).
 
 | Feedback chip | Override |
 |---|---|
 | too much noise reduction / watery / artifacts | `"nr_db": 4` (or 0 to switch it off) |
-| more noise reduction | `"nr_db": 7`, or `"nr_passes": 2` (second pass kept only if clean) |
+| more noise reduction | `"nr_db": 9`; on a hissy recording, which already gets 9: `"nr_passes": 2` (second pass kept only if clean) |
 | low-cut too high | `"hp": <lower Hz>`; check the bird's lowest note on the spectrogram |
 | rumble / wind still there | `"hp": <higher Hz>` (above 500 Hz is fine for high-voiced birds), never above the bird's lowest note / 1.5 |
 | high-cut too low | `"lp": <higher Hz>` or 0 |
 | hiss or insects above the bird | `"nr_db": 9` or a band-cut; `"lp"` not below 8000 (lower dulls the song) |
 | tone cut hurts the bird | `"notch": 0` |
-| handling still audible | `"handling_db": 14`; or a shorter `"trim_s": [start, end]` in seconds |
+| handling still audible | `"handling_db": 14`; at the ends, a shorter trim on the page (the user's trim wins over `"trim_s"`, which only sets the first suggestion) |
 | a single thump or tick to remove | `"quiet_s": [[start, end]]` in seconds, ending before the next note: lowered to the background, nothing cut |
 | a stretch to take out (walking, talking) | `"cut_s": [[start, end]]`, `"cut_gap_s": 1.5`: replaced by that much silence, and named in the media note |
 | a low voice under insects or frogs (scops owl) | `"species"` for the group, `"hp": 500, "lp": 4000, "nr_db": 5, "notch": 0`. Never a narrow band around the call: it sounds fake |
@@ -133,7 +138,7 @@ Build the review from the recovered files; crops that did not match are used as 
 
 ## Sorting by eBird checklist
 
-`python3 $S/scripts/by_checklist.py CHECKLISTS.csv OUTDIR/processed DEST --observations OBS.csv`
+`python3 $S/scripts/by_checklist.py CHECKLISTS.csv OUTDIR/accepted DEST --observations OBS.csv`
 copies each file into one folder per checklist, named by its ID (`S…`), matched by date and
 time: the latest checklist of the day that started at or before the recording, or one starting up
 to 15 minutes after it (`--before-min`). Unmatched files go to `_no checklist`. `DEST/index.csv`
@@ -144,7 +149,7 @@ the right place can be the better home.
 ## Audacity
 The user may want to do it, or finish it, in Audacity (3.7):
 - **Recipe**: every build writes `OUT/audacity/<id>.md`, the same processing as Audacity menu
-  steps with the exact values (`python3 $S/scripts/audacity.py recipe REPORT.json`).
+  steps with the exact values, without stretches marked by hand (`quiet_s`, `cut_s`) (`python3 $S/scripts/audacity.py recipe REPORT.json`).
 - **Macro**: `audacity.py macro REPORT.json OUT.txt` writes the filter and normalise lines
   (import in Tools > Macro Manager).
 - **Live control**: `audacity.py check | open FILE... | apply REPORT.json` through
@@ -166,8 +171,8 @@ The user may want to do it, or finish it, in Audacity (3.7):
   input (an external microphone), not the phone's own microphone: say so, and don't use such
   files to judge the defaults.
 - **Flat tops at full scale**: hard clipping (too close or too loud). Declipped. A 32-bit float file above 0 dBFS has lost nothing unless the
-  overload happened before the converter (rounded, soft-limited tops in the waveform); then the
-  it is declipped within the bird band (set `"declip_force": 1` if the report
+  overload happened before the converter (rounded, soft-limited tops in the waveform); then it
+  is declipped within the bird band (set `"declip_force": 1` if the report
   says the peaks were kept). A file already rescaled below 0 dBFS hides both
   clues: if the peaks sound distorted, set `"declip_force": 1`.
 - **An external microphone into a phone** (recorder headphone out, adapter, USB-C or TRRS): the
