@@ -335,7 +335,8 @@ def birdnet(out, d):
         sys.path.insert(0, HERE)
         import ebird_checklists as eb
         c = next(c for c in eb.load(page["checklists"]) if c["subId"] == d["checklist"])
-        cmd += ["--place", c["latitude"], c["longitude"], f"{c['start']:%Y-%m-%d}"]
+        if c["latitude"]:
+            cmd += ["--place", c["latitude"], c["longitude"], f"{c['start']:%Y-%m-%d}"]
     p = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, OMP_NUM_THREADS="1"))
     if p.returncode:
         print(p.stderr, file=sys.stderr, flush=True)

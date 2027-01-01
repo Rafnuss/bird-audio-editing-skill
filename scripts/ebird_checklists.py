@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""Fetch one observer's eBird checklists for the days of the recordings, and suggest the checklist
-and species of each recording.
+"""Read eBird checklists by number, and suggest the checklist and species of each recording.
 
 Usage:
-  python3 ebird_checklists.py "OBSERVER NAME" REGION OUT_DIR FILE...
+  python3 ebird_checklists.py OUT_DIR ID...
 
-OBSERVER NAME as shown on eBird (public checklists only); REGION is an eBird region code, or several separated by
-commas (KE, or CH-BE,FR-GES). A region gives at most 200 checklists per day: use smaller ones when full.
-The API key is read from the environment variable EBIRD_API_KEY. Days come from the file names
-("YYYY-MM-DD HHMM ..." or "YYYY-MM-DD HH_MM...").
+ID: checklist numbers (S123456789, the S can be left out), all those of the days of the recordings, listed from
+My eBird or a trip report in the user's browser (snippets in SKILL.md). The API cannot list them reliably: it
+gives at most 200 checklists per region and day. The API key is read from the environment variable EBIRD_API_KEY.
 
 Writes OUT_DIR/checklists.csv (subId, isoObsDate, durationHrs, locName, latitude, longitude) and
 OUT_DIR/observations.csv (subId, commonName), read by `review.py add --checklists OUT_DIR` and
@@ -44,20 +42,14 @@ def get(path):
             time.sleep(2)
 
 
-def fetch(observer, region, out, files):
-    times = [t for t in (when(os.path.basename(f)) for f in files) if t]
-    # a recording after midnight can belong to a checklist started the evening before
-    days = sorted({t.date() for t in times} | {t.date() - timedelta(days=1) for t in times if t.hour < 6})
-    feeds_of = [(d, r) for d in days for r in region.split(",")]
-    lists = []
+def fetch(out, ids):
+    ids = list(dict.fromkeys("S" + i.lstrip("S") for i in ids))
     pool = ThreadPoolExecutor(4)
-    feeds = pool.map(get, [f"product/lists/{r}/{d:%Y/%m/%d}?maxResults=200" for d, r in feeds_of])
-    for (d, r), feed in zip(feeds_of, feeds):
-        mine = [c for c in feed if c.get("userDisplayName") == observer]
-        print(f"{d} {r}: {len(mine)} checklists" + (" (feed full at 200: use a smaller region)" if len(feed) == 200 else ""))
-        lists += [c for c in mine if c["subId"] not in {k["subId"] for k in lists}]
-    ids = [c["subId"] for c in lists]
     views = dict(zip(ids, pool.map(get, [f"product/checklist/view/{i}" for i in ids])))
+    # a checklist has no coordinates of its own: they are in the day's feed of its location
+    days = sorted({(v["locId"], v["obsDt"][:10].replace("-", "/")) for v in views.values()})
+    feeds = pool.map(get, [f"product/lists/{place}/{d}?maxResults=200" for place, d in days])
+    loc = {c["subId"]: c["loc"] for feed in feeds for c in feed}
     codes = sorted({o["speciesCode"] for v in views.values() for o in v["obs"]})
     names = {}
     for i in range(0, len(codes), 200):
@@ -67,14 +59,16 @@ def fetch(observer, region, out, files):
     with open(os.path.join(out, "checklists.csv"), "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["subId", "isoObsDate", "durationHrs", "locName", "latitude", "longitude"])
-        for c in sorted(lists, key=lambda c: c["isoObsDate"]):
-            w.writerow([c["subId"], c["isoObsDate"], views[c["subId"]].get("durationHrs", 0),
-                        c["loc"]["name"], c["loc"]["lat"], c["loc"]["lng"]])
+        for s, v in sorted(views.items(), key=lambda x: x[1]["obsDt"]):
+            at = loc.get(s, {"name": v["locId"], "lat": "", "lng": ""})
+            w.writerow([s, v["obsDt"], v.get("durationHrs", 0), at["name"], at["lat"], at["lng"]])
     with open(os.path.join(out, "observations.csv"), "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["subId", "commonName"])
         w.writerows([s, names[o["speciesCode"]]] for s, v in views.items() for o in v["obs"])
-    print(f"{len(lists)} checklists, {len(codes)} species -> {out}")
+    print(f"{len(ids)} checklists, {len(codes)} species -> {out}")
+    if set(ids) - set(loc):
+        print("no location name or coordinates for", *sorted(set(ids) - set(loc)))
 
 
 def load(folder):
@@ -130,6 +124,6 @@ def suggest(name, hint, lists):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 5:
+    if len(sys.argv) < 3:
         sys.exit(__doc__)
-    fetch(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:])
+    fetch(sys.argv[1], sys.argv[2:])

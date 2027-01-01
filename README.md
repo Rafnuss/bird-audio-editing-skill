@@ -68,7 +68,7 @@ python3 scripts/import_phone.py delete sounds/              # list what can be d
 $PY scripts/cleanup.py analyze IN.wav                       # what it detects, as JSON
 $PY scripts/cleanup.py clean IN.wav OUT.wav --set nr_db=5 --report OUT.json
 $PY scripts/review.py add review-1 sounds/*.wav --open 10   # process 10 recordings for the review page
-python3 scripts/ebird_checklists.py "Your Name" KE review-1/ebird sounds/*.wav   # then add with --checklists review-1/ebird
+python3 scripts/ebird_checklists.py review-1/ebird S123456789 S123456790   # your checklists of those days; then add with --checklists review-1/ebird
 python3 scripts/review.py serve review-1 --port 8791        # open the printed URL
 python3 scripts/review.py wait review-1                     # print the next decisions
 $PY scripts/review.py redo review-1 002                     # again with overrides.json, as the next iteration
@@ -86,7 +86,7 @@ scripts/import_phone.py       copy Merlin recordings from an Android phone, veri
 scripts/cleanup.py            detection and repair
 scripts/review.py             processing + the A/B review page, one recording at a time
 scripts/review_template.html  the review page
-scripts/ebird_checklists.py   fetch your eBird checklists and suggest checklist and species
+scripts/ebird_checklists.py   read eBird checklists by number and suggest checklist and species
 scripts/birdnet_check.py      what BirdNET hears in a recording, on this computer
 scripts/audacity.py           Audacity recipe, macro and mod-script-pipe control (standard library only)
 scripts/recover_crops.py      recover crops exported at 16-bit from 32-bit float originals

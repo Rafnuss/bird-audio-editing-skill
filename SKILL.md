@@ -85,9 +85,7 @@ Python runs through uv:
 2. **Look first** (optional, for one or two files): `$PY $S/scripts/cleanup.py analyze FILE.wav`.
    Tell the user what it found in plain words: band edge (chain limit), clipping, bird band,
    handling bursts, clicks, steady tones, proposed low-cut and high-cut.
-   For recordings that go to eBird, fetch the user's public checklists of those days first:
-   `python3 $S/scripts/ebird_checklists.py "NAME ON EBIRD" REGION OUT/ebird FILE...` (region code
-   such as KE, or several: CH-BE,FR-GES; key in `EBIRD_API_KEY`).
+   For recordings that go to eBird, get the user's checklists of those days first (see "The user's eBird checklists").
 3. **Put recordings on the page**: `$PY $S/scripts/review.py add OUT FILE... --open 10 [--title "…"] [--checklists OUT/ebird] [--recorder "Google Pixel 9a"]` (5–20 s per file, 4 at a time). Files already in OUT are skipped, so the same command with the whole folder tops the page up. Layout of OUT: the script's docstring.
 4. **Serve it** in the background: `python3 $S/scripts/review.py serve OUT --port 8791`, and give the URL. It runs until stopped and the page updates itself. In the Claude desktop app, a `.claude/launch.json` entry that runs this command can be opened with `preview_start`. The page plays original / processed at the same loudness (keys 1/2 switch at the same moment, X toggles), with overlays for trim, clipping (red), clicks (white), handling (yellow), noise profile (green), bird band and filter lines. Each card suggests a species (from the file name), the checklist running at that time and a trim around the best passage of the most prominent bird; the user corrects them and fills in what they know of eBird's media fields (media note, additional species, sounds, playback, behaviors, rating, equipment). Never guess a field the user left empty. *Check with BirdNET* on a card lists what BirdNET hears in the original inside the trim, among the species expected at the chosen checklist's place and date, in about 5 s (`scripts/birdnet_check.py`; on this computer, nothing is sent; the first use downloads the 350 MB model). It runs only on the user's click and is only a hint: the user chooses the species.
 5. **Wait for decisions**: run `python3 $S/scripts/review.py wait OUT` in the background. It ends when the user has decided on something and prints one JSON line per recording: `id`, `file`, `decision`, `species`, `checklist`, `trim`, `tags` (chips), `note` and the eBird fields. Handle each recording on its own, then wait again; nobody waits for the rest of a batch. After an interrupted session, `wait OUT --again` also prints the decisions that were not handled.
@@ -135,6 +133,28 @@ $PY $S/scripts/cleanup.py clean IN.wav OUT.wav --set nr_db=5 --set hp=150 --repo
 original (cross-correlation), fits the gain it was exported with and writes the same stretch
 from the original as 32-bit float, peaks included; `OUT_DIR/recover.csv` lists what matched.
 Build the review from the recovered files; crops that did not match are used as they are.
+
+## The user's eBird checklists
+The list of checklists comes from the user's own eBird pages, in their signed-in Chrome; the API only reads each one by its number. Never list them by region through the API: it stops at 200 checklists per region and day, and leaves out some of the user's without an error.
+
+1. On any `ebird.org` tab, run one of these (JavaScript tool). The days are those of the recordings, plus the day before for a recording made before 06:00.
+   - **My eBird** (default, every checklist):
+     ```js
+     const days = ['2026-11-22', '2026-11-24'], n = {}, all = new Set();
+     for (const day of days) {
+       const [y, m, d] = day.split('-').map(Number);
+       const page = new DOMParser().parseFromString(await (await fetch(`/mychecklists?year=${y}&m=${m}&d=${d}&currentRow=1&rowsPerPage=200`)).text(), 'text/html');
+       const s = new Set([...page.querySelectorAll('a[href*="/checklist/S"]')].map(a => a.pathname.match(/\d+/)[0]));
+       n[day] = s.size; s.forEach(x => all.add(x));
+     }
+     window.ids = [...all]; ids.length + ' ' + JSON.stringify(n)
+     ```
+   - **A trip report**, when the user gives its link (number 123456 here; it also has the checklists of the other people on the trip):
+     ```js
+     window.ids = (await (await fetch('/tripreport-internal/v1/checklists/123456')).json()).filter(c => days.includes(c.isoObsDate.slice(0, 10))).map(c => c.subId.slice(1)); ids.length
+     ```
+2. Read the numbers with `ids.slice(0, 90).join(' ')`, then `ids.slice(90, 180)…`: the tool cuts an answer at 1000 characters.
+3. `python3 $S/scripts/ebird_checklists.py OUT/ebird ID...` (key in `EBIRD_API_KEY`) writes times, places and species. It replaces the files, so give the numbers of all the days still to review.
 
 ## Sorting by eBird checklist
 
