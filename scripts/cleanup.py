@@ -357,6 +357,8 @@ def analyze(x, sr, species=None, overrides=None):
     """Return a report dict (JSON-safe) plus private arrays under key '_'."""
     p = dict(SETTINGS)
     p.update(overrides or {})
+    if "nr_db" in (overrides or {}) and "nr_strong_db" not in overrides:
+        p["nr_strong_db"] = 0                # an amount set by hand is not raised
     mono = x.mean(1) if x.ndim > 1 else x
     mono = mono - mono.mean()
     dur = len(mono) / sr

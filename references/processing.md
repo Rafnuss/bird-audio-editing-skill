@@ -118,7 +118,7 @@ Skipped when it would not be clearly above the global low-cut.
 steady tone outside the bird band, depth = prominence + 3 dB, at most 24 dB, so the tone ends near
 the background rather than in a hole.
 
-**Noise reduction**: 6 dB on every file, raised to 9 dB (`nr_strong_db`) when the bird is
+**Noise reduction**: 6 dB on every file, raised to 9 dB (`nr_strong_db`; not when `nr_db` is set by hand) when the bird is
 less than `nr_strong_below` (15 dB) above its background and the 9 dB result adds no graininess
 (otherwise it falls back to 6 dB): 14 of 28 phone test files, graininess 0.06–0.54 dB against a
 1.5 dB limit.

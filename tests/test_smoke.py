@@ -212,6 +212,14 @@ def test_quiet_noise():
     assert z[3 * SR:int(3.3 * SR)].std() < 0.012 and len(z) == len(x)
 
 
+def test_noise_reduction_by_hand():
+    """A hissy recording gets 9 dB, unless the amount is set by hand."""
+    x = 0.02 * song(8.0) + 0.006 * np.random.default_rng(6).standard_normal(8 * SR)
+    done = [" ".join(cleanup.clean(x, SR, cleanup.analyze(x, SR, overrides=o))[1]["done"])
+            for o in (dict(nr_strong_below=99), dict(nr_strong_below=99, nr_db=3))]
+    assert "noise reduction 9 dB" in done[0] and "noise reduction 3 dB" in done[1], done
+
+
 def test_cut_out():
     """A stretch is replaced by a short silence; the page's version keeps the time axis."""
     x = 0.2 * song(12.0) + 0.002 * np.random.default_rng(5).standard_normal(12 * SR)
